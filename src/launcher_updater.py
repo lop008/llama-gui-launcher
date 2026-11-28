@@ -357,46 +357,135 @@ def read_last_result():
     return code or None
 
 
-def _wait_for_exit(pid, res=None, tries=8, sleep_s=2, kill_wait_s=3):
-    """bat 里等本进程退出的片段：**等不到就明确失败，绝不去动文件**。
+def exit_mark_path():
+    """「旧进程已经走到退出流程」的记号：替换脚本靠它判断要不要强杀救援。"""
+    return os.path.join(tempfile.gettempdir(), "llama_launcher_exited.mark")
 
-    v0.6.6 重写。老做法有两处坑：
 
-    1. `ping -n 2` 每秒一次、轮 40 次，一次升级要派生约 80 个进程（白烧 CPU）；
-    2. 更要命的是轮询耗尽后**照样 goto go 往下走**，去 move 正被占用的 exe ——
-       用户看到的就是「终端开在那儿什么都没做」，最后拿到一个含义模糊的
-       fail_locked，还分不清是没退干净还是文件被别的程序锁着。
+def mark_exiting():
+    """主程序退出时留记号（在 `app.exec()` 返回之后调，越接近进程结束越准）。"""
+    try:
+        with open(exit_mark_path(), "w") as f:
+            f.write(str(os.getpid()))
+        return True
+    except OSError:
+        return False
 
-    现在：低频轮询（默认 8 次 × 2 秒，约 16 秒，最多 16 次派生）→ 判定没退就
-    `taskkill` 救援一次（此刻界面已存盘、已停服务，强杀是可接受的）→ 还在就写
-    `fail_alive` 直接结束，把真实原因留给下次启动的界面提示。
+
+def clear_exit_mark():
+    try:
+        os.remove(exit_mark_path())
+    except OSError:
+        pass
+
+
+def _short_ascii(path):
+    """非 ASCII 路径 → 8.3 短名（纯 ASCII）。失败返回空串。
+
+    bat 里的路径必须是 ASCII：cmd 解析 .bat 用的是**系统 OEM 代码页**，实测
+    UTF-8 存的脚本一进中文路径就废（xcopy rc=4 / robocopy rc=16 / move 直接卡死）。
+    短名不受代码页影响，优先用它。
+    """
+    try:
+        import ctypes
+        from ctypes import wintypes
+        buf = ctypes.create_unicode_buffer(int(wintypes.MAX_PATH) + 12)
+        n = ctypes.windll.kernel32.GetShortPathNameW(str(path), buf, len(buf))
+        short = buf.value if 0 < n <= len(buf) else ""
+    except Exception:
+        return ""
+    if short and short.isascii() and os.path.exists(short):
+        return short
+    return ""
+
+
+def _bat_safe(path):
+    """脚本里要出现的路径：能 ASCII 就 ASCII，否则原样交给编码层去兜。"""
+    p = os.path.abspath(str(path))
+    if p.isascii():
+        return p
+    return _short_ascii(p) or p
+
+
+def _oem_codec():
+    """当前系统的 OEM 代码页对应的 Python 编码名（cmd 解析 bat 用的就是它）。"""
+    try:
+        import ctypes
+        cp = int(ctypes.windll.kernel32.GetOEMCP())
+        name = "cp%u" % cp
+        "".encode(name)
+        return name
+    except Exception:
+        return ""
+
+
+def _encode_bat(text, sample=""):
+    """把脚本编码成 cmd 读得懂字节。返回 (bytes, 编码名)；表示不了就抛 UpdateError。
+
+    顺序：纯 ASCII → 直接用（任何语言环境的 Windows 都不会读错）；否则试系统 OEM 代码页，
+    必须**能原样往返**才算数（编码替换成 ? 会把路径悄悄写坏，宁可报错也不要静默错）；
+    再不行就报错——实测那种情况下脚本里的中文路径动不了文件，把用户挡在门外更诚实。
+    """
+    if text.isascii():
+        return text.encode("ascii"), "ascii"
+    codec = _oem_codec()
+    if codec:
+        try:
+            raw = text.encode(codec)
+            if raw.decode(codec) == text:
+                return raw, codec
+        except (UnicodeEncodeError, LookupError):
+            pass
+    raise UpdateError(t('安装路径里有当前系统读不懂的字符，请先把本程序移到纯英文路径'
+                        '（例如 D:\\llama.cpp\\launcher）再升级：{0}').format(sample or "-"))
+
+
+def _wait_for_exit(pid, mark=None, tries=15, sleep_s=2, kill_wait_s=3):
+    """bat 里「等旧进程让位」的片段。
+
+    这里踩过的三个坑，全都要避开（每条都有实测）：
+
+    1. `find.exe` / `findstr.exe` 在**没有控制台**的 cmd 里会永久阻塞（管道、
+       `< 文件` 两种喂法都一样），所以脚本里**一个管道、一个 find 都不许有**；
+    2. `tasklist` 单独用没问题，但重定向到文件时输出是 0 字节 —— 探测不到任何东西；
+    3. 正在运行的 exe **允许改名**（Windows 的镜像段语义），所以「move 失败」
+       不能当活体探针。
+
+    现在的判据：旧进程在 `app.exec()` 返回后写 `mark` 文件（`mark_exiting()`）；
+    脚本只用 cmd **内置**的 `if exist` 看它（0 派生进程）。到点没等到就 `taskkill`
+    救援一次（此时界面已存盘、服务已停，强杀可接受）；连救援都压不下去才写
+    `fail_alive` 收工。真正「句柄放没放」由后面 `_replace_portable()` 里的目录
+    改名重试来判定，那里失败了会原样退回旧文件。
     """
     try:
         p = int(pid)
     except (TypeError, ValueError):
         p = 0
+    mark = mark or exit_mark_path()
     if p <= 0:
+        # 没 pid 就没人会写这个记号（脚本由别的流程生成、或拿不到自己的 pid）：
+        # 再等 15×2 秒就是白等，直接进替换流程。这条是测试 ③ 抓出来的
         return []
-    res = res or res_path()
-    # tasklist /nh 各列之间都是空格，用 " <pid> " 比裸 "<pid>" 不容易误命中别的进程
-    chk = f'tasklist /nh /fi "PID eq {p}" 2>nul | find " {p} " >nul'
-    return [
+    lines = [
         ":wait",
-        chk,
-        "if errorlevel 1 goto go",
+        f'if exist "{mark}" goto go',
         "set /a UP_TRIES+=1",
         f"if %UP_TRIES% GEQ {int(tries)} goto rescue",
         f"ping -n {int(sleep_s) + 1} 127.0.0.1 >nul",
         "goto wait",
         ":rescue",
-        f"taskkill /pid {p} /t /f >nul 2>nul",
+        "set UP_RESCUED=1",
+    ]
+    if p > 0:
+        lines += [f"taskkill /pid {p} /t /f >nul 2>nul"]
+    lines += [
         f"ping -n {int(kill_wait_s) + 1} 127.0.0.1 >nul",
-        chk,
-        "if errorlevel 1 goto go",
-        f'echo fail_alive> "{res}"',
-        "goto end",
+        # 注释保持英文：脚本体越是纯 ASCII，就越不可能被系统 OEM 代码页读歪
+        "rem old process either left on its own or was force-killed here;",
+        "rem whether files can actually be moved is decided by the rename retries below",
         ":go",
     ]
+    return lines
 
 
 def _bat(lines):
@@ -404,16 +493,61 @@ def _bat(lines):
     return "\r\n".join(lines) + "\r\n"
 
 
+def _bat_move_retry(src, dst, res, code, tag, tries=15, sleep_s=1, on_fail=None):
+    """改名 + 「改不动就等一等再试」，是这套脚本里唯一可靠的活体探测。
+
+    为什么用改名当探针：目录里只要还有文件被进程占用，改名必定失败；而
+    `tasklist`/`find` 那类外部命令在无控制台 cmd 里要么卡死要么查不到东西。
+    循环体只用内置命令（move / if / set / ping），顺利时一个额外进程都不派生。
+
+    `on_fail` 给了就用它收尾（便携版要先回滚），否则写 `code` 后直接结束。
+    """
+    v = "UP_N_" + str(tag).upper()
+    out = [
+        f"set /a {v}=0",
+        f":mv_{tag}",
+        f'move /y "{src}" "{dst}" >nul',
+        f"if not errorlevel 1 goto mv_{tag}_ok",
+        f"set /a {v}+=1",
+        f"if %{v}% GEQ {int(tries)} goto mv_{tag}_fail",
+        f"ping -n {int(sleep_s) + 1} 127.0.0.1 >nul",
+        f"goto mv_{tag}",
+        f":mv_{tag}_fail",
+    ]
+    out += list(on_fail or [f'echo {code}> "{res}"', "goto end"])
+    out.append(f":mv_{tag}_ok")
+    return out
+
+
+def stage_dir_for(current_exe):
+    """便携包解压暂存目录：优先放在程序自己旁边（同盘 → 替换时是目录改名，
+    瞬间完成、零拷贝、也不碰 xcopy 的代码页坑）；旁边写不了才退回临时目录。
+    """
+    cur_dir = os.path.dirname(os.path.abspath(current_exe))
+    cand = os.path.join(cur_dir, ".launcher_update_stage")
+    try:
+        os.makedirs(cand, exist_ok=True)
+        probe = os.path.join(cand, ".write")
+        with open(probe, "w") as f:
+            f.write("w")
+        os.remove(probe)
+        return cand
+    except OSError:
+        return os.path.join(tempfile.gettempdir(), "llama_launcher_stage")
+
+
 def schedule_replace(new_exe, current_exe, pid=None, restart=True, internal_dir=None,
-                     res_path=None):
+                     res_path=None, launch=True):
     """生成独立 .bat：等本进程退出 → 备份 → 覆盖 → 重启；**任何一步失败都回滚**。
 
     - `internal_dir=None`：单文件版，只换 exe。
     - `internal_dir` 给了值：便携版，连 `_internal` 一起换（新内容先在 stage 目录里
       备齐），用户自己的 `config.json` / `logs` / `stats.json` 一个都不碰。
+      stage 放在**同一个盘**时靠目录改名完成替换：不复制 47MB，也不碰 xcopy。
     - 结果写进 `res_path`（只有 ASCII 标记码），下次启动由界面翻成提示。
-    - 脚本本身没有任何控制台窗口（DETACHED_PROCESS），也不打印东西，
-      等退出阶段最多派生十来个进程，不占资源。
+    - 脚本没有任何控制台窗口（DETACHED_PROCESS），脚本体尽量保持纯 ASCII。
+    - `launch=False`：只生成不启动。界面要走「先备好 → 用户点确定 → 真退出」的节奏，
+      脚本得在退出那一刻才起算等待预算，否则用户在提示框上多坐一会儿就被强杀了。
 
     返回 bat 路径；准备阶段失败抛 UpdateError。
     """
@@ -422,40 +556,81 @@ def schedule_replace(new_exe, current_exe, pid=None, restart=True, internal_dir=
     if not os.path.isfile(current_exe):
         raise UpdateError(t('当前程序文件不存在：{0}').format(current_exe))
     tmp = tempfile.gettempdir()
-    bat_path = os.path.join(tmp, "llama_launcher_update.bat")
-    res = res_path or result_path()
+    # 文件名带上自己的 pid：所有脚本都叫 llama_launcher_update.bat 的话，
+    # 「上一次脚本还在跑（比如卡住后用户又点了一次升级）」就会把正在被执行到一半的
+    # 那份覆盖掉 —— cmd 读着读着文件变了就直接退出，可能刚把 exe 改名成 .bak 就撒手，
+    # 用户等于没有程序可用。这个坑是回归测试抓出来的（现象：脚本 0 秒退出、标记停在 pending）
+    bat_path = os.path.join(tmp, "llama_launcher_update_%d.bat" % os.getpid())
+    # 脚本里出现的每个路径都先过一遍：能换成纯 ASCII（8.3 短名）就换，
+    # 因为 .bat 是按系统 OEM 代码页解析的，UTF-8 存的中文字节会变成另一个路径。
+    # 下面所有派生路径都必须从这个「脚本侧写法」算，否则同一个文件会出现两种名字。
+    res = _bat_safe(res_path or result_path())
+    mark = _bat_safe(exit_mark_path())
+    new_exe, current_exe = _bat_safe(new_exe), _bat_safe(current_exe)
     bak = current_exe + ".bak"
-    cur_dir = os.path.dirname(os.path.abspath(current_exe))
+    cur_dir = os.path.dirname(current_exe)
     tgt_internal = os.path.join(cur_dir, "_internal")
     old_internal = os.path.join(cur_dir, "_internal.old")
+    stage_internal = _bat_safe(internal_dir) if internal_dir else ""
+    stage_root = os.path.dirname(stage_internal) if stage_internal else ""
+    if stage_internal and os.path.normcase(stage_internal) == os.path.normcase(tgt_internal):
+        # 到这儿说明调用方把「正在用的 _internal」当成了新内容暂存目录，属于内部用法错误，
+        # 不是用户能碰到的场景，所以不进语言表，直接原样抛出去
+        raise UpdateError("stage dir must not be the live _internal: %s" % internal_dir)
+    same_vol = bool(stage_internal) and \
+        os.path.splitdrive(stage_root)[0].lower() == os.path.splitdrive(cur_dir)[0].lower()
+    # 只有确认暂存目录不是程序目录本身，脚本才允许在收尾时删它
+    clean_stage = bool(stage_root) and os.path.normcase(stage_root) != os.path.normcase(cur_dir)
 
-    lines = ["@echo off", "chcp 65001 >nul", "setlocal enableextensions",
-             "set UP_TRIES=0"]
+    lines = ["@echo off", "setlocal enableextensions",
+             "set UP_TRIES=0", "set UP_RESCUED=0"]
     # 一进脚本就先落 pending：等待退出这段时间用户若又开了一个实例，界面能提示「正在升级」
     lines += [f'echo pending> "{res}"']
-    lines += _wait_for_exit(pid, res)
-    lines += [f'if exist "{bak}" del /f /q "{bak}"']
+    lines += _wait_for_exit(pid, mark=mark)
 
     if internal_dir:
         # 便携版：exe + _internal 都要换，先挪旧的，再放新的，全程可回滚
+        lines += [f'if exist "{bak}" del /f /q "{bak}"']
+        # 运行中的 exe 允许改名（实测 rc=0），这一步几乎不会挡路；真失败了就是权限问题，
+        # 救援过就说明进程压根没让位，报 fail_alive 比「被占用」更贴近真相
+        lines += _bat_move_retry(current_exe, bak, res=res, code="fail_locked", tag="b",
+                                 tries=3, sleep_s=1,
+                                 on_fail=[f'if "%UP_RESCUED%"=="1" (echo fail_alive> "{res}" & goto end)',
+                                          f'echo fail_locked> "{res}"',
+                                          "goto end"])
+        lines += [f'if exist "{old_internal}" rd /s /q "{old_internal}"',
+                  f'if not exist "{tgt_internal}" goto mv_i_ok']
+        # 「_internal 改不动」= 里面还有文件被进程占用，这才是真正的活体探针；
+        # 等它放手的这段时间里 0 个额外派生进程（只用内置 move / if / ping）
+        lines += _bat_move_retry(tgt_internal, old_internal, res=res,
+                                 code="fail_internal_locked", tag="i", tries=15, sleep_s=1,
+                                 on_fail=[f'move /y "{bak}" "{current_exe}" >nul',
+                                          f'echo fail_internal_locked> "{res}"',
+                                          "goto end"])
+        if same_vol:
+            # 暂存目录就在同一个盘 → 一次目录改名就换完（不复制 47MB，也彻底不碰 xcopy）。
+            # 暂存内容缺失时必须**回滚**而不是跳过：此刻旧的 _internal 已经被挪走了，
+            # 跳过就等于把用户留在「既没有旧的也没有新的」的状态
+            lines += [f'if not exist "{stage_internal}" '
+                      f'(echo fail_copy_internal> "{res}" & goto rollback)']
+            lines += _bat_move_retry(stage_internal, tgt_internal, res=res,
+                                     code="fail_copy_internal", tag="n", tries=6, sleep_s=1,
+                                     on_fail=["goto rollback"])
+        else:
+            lines += [f'if not exist "{stage_internal}" (echo fail_copy_internal> "{res}" & goto rollback)',
+                      f'xcopy /e /i /y /q "{stage_internal}" "{tgt_internal}" >nul',
+                      f'if errorlevel 1 (echo fail_copy_internal> "{res}" & goto rollback)']
         lines += [
-            f'move /y "{current_exe}" "{bak}" >nul',
-            f'if errorlevel 1 (echo fail_locked> "{res}" & goto end)',
-            f'if exist "{old_internal}" rd /s /q "{old_internal}"',
-            f'if exist "{tgt_internal}" (',
-            f'  move /y "{tgt_internal}" "{old_internal}" >nul',
-            f'  if errorlevel 1 (echo fail_internal_locked> "{res}" '
-            f'& move /y "{bak}" "{current_exe}" >nul & goto end)',
-            ')',
-            f'xcopy /e /i /y /q "{internal_dir}" "{tgt_internal}" >nul',
-            f'if errorlevel 1 (echo fail_copy_internal> "{res}" & goto rollback)',
+            f'if not exist "{new_exe}" (echo fail_move_exe> "{res}" & goto rollback)',
             f'move /y "{new_exe}" "{current_exe}" >nul',
             f'if errorlevel 1 (echo fail_move_exe> "{res}" & goto rollback)',
             f'if exist "{old_internal}" rd /s /q "{old_internal}"',
             f'del /f /q "{bak}" >nul 2>nul',
+            ("rem keep stage (it is the program folder itself, never touch it)"
+             if not clean_stage else f'if exist "{stage_root}" rd /s /q "{stage_root}"'),
             # 先写 ok 再拉起来：反过来的话新实例启动时可能读到 pending，白报一句「还在升级」
             f'echo ok> "{res}"',
-            (f'start "" "{current_exe}"' if restart else "rem 不自动重启"),
+            (f'start "" "{current_exe}"' if restart else "rem no restart"),
             "goto end",
             ":rollback",
             f'if exist "{tgt_internal}" rd /s /q "{tgt_internal}"',
@@ -469,25 +644,39 @@ def schedule_replace(new_exe, current_exe, pid=None, restart=True, internal_dir=
         # 单文件版：只有 exe（这里不能复用上面的 :rollback——那条会清 _internal，
         # 而单文件版根本没动过它，误删就是拿用户目录里的东西开刀）
         lines += [
-            f'move /y "{current_exe}" "{bak}" >nul',
-            f'if errorlevel 1 (echo fail_locked> "{res}" & goto end)',
+            f'if exist "{bak}" del /f /q "{bak}"',
+        ] + _bat_move_retry(current_exe, bak, res=res, code="fail_locked", tag="b",
+                            tries=3, sleep_s=1,
+                            on_fail=[f'if "%UP_RESCUED%"=="1" (echo fail_alive> "{res}" & goto end)',
+                                     f'echo fail_locked> "{res}"',
+                                     "goto end"]) + [
+            f'if not exist "{new_exe}" (echo fail_move_exe> "{res}" & goto rollback_exe)',
             f'move /y "{new_exe}" "{current_exe}" >nul',
             f'if errorlevel 1 (echo fail_move_exe> "{res}" & goto rollback_exe)',
             f'del /f /q "{bak}" >nul 2>nul',
             # 先写 ok 再拉起来：反过来的话新实例启动时可能读到 pending，白报一句「还在升级」
             f'echo ok> "{res}"',
-            (f'start "" "{current_exe}"' if restart else "rem 不自动重启"),
+            (f'start "" "{current_exe}"' if restart else "rem no restart"),
             "goto end",
             ":rollback_exe",
             f'move /y "{bak}" "{current_exe}" >nul',
             f'if errorlevel 1 (echo fail_rollback> "{res}")',
         ]
     lines += [":end", 'del /f /q "%~f0" >nul 2>nul', "endlocal"]
-    with open(bat_path, "w", encoding="utf-8") as f:
-        f.write(_bat(lines))
+    raw, codec = _encode_bat(_bat(lines))
+    with open(bat_path, "wb") as f:
+        f.write(raw)
+    clear_exit_mark()      # 上一次的记号必须先清掉，否则脚本会以为我们已经走了
+    if launch:
+        launch_replace(bat_path)
+    return bat_path
+
+
+def launch_replace(bat_path):
+    """真正把替换脚本放出去。要跟「本进程正在退出」这件事贴得足够近，所以单独拆出来。"""
+    DETACHED_PROCESS = 0x00000008
+    CREATE_NEW_PROCESS_GROUP = 0x00000200
     try:
-        DETACHED_PROCESS = 0x00000008
-        CREATE_NEW_PROCESS_GROUP = 0x00000200
         # DETACHED_PROCESS：脚本没有任何控制台 → 升级全程不会闪出黑色终端窗口
         subprocess.Popen(["cmd", "/c", bat_path],
                          creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW,

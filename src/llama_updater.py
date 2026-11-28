@@ -555,40 +555,76 @@ def backup_launcher_dir(dir_path, tag, progress_cb=None):
     return dest_zip
 
 
-def schedule_self_update(pending, target_dir, pid=None):
+def schedule_self_update(pending, target_dir, pid=None, tries=45, sleep_s=2, per_file=6):
     """为 pending 中写成 .new 的文件安排「延迟替换」。
 
-    生成一个独立 .bat：等待本进程（pid）退出后，把每个 <name>.new 覆盖回 <name>。
-    以分离方式启动该 .bat，返回其路径；pending 为空时返回 None。
+    生成一个独立 .bat：等主程序真的退出（看它留下的记号），再把每个 `<name>.new`
+    覆盖回 `<name>`；以分离方式启动，pending 为空时返回 None。
+
+    v0.6.6 一起修掉的同类卡死：老脚本用 `tasklist … | find …` 等退出，而 **find.exe
+    在没有控制台的 cmd 里会永久阻塞**（与启动器自升级是同一个根因，实测），结果是
+    `.new` 文件永远躺在目录里、还留一个看不见的 cmd 一直挂着——用户看到的就是
+    「llama.cpp 更新点了没反应」。现在只用 cmd 内置命令，并且：
+
+    - 等不到记号也有上限（默认 45 次 × 2 秒），到点照样往下试，不会无限挂着；
+    - 每个文件改名重试几次，换不动就**原样留着 `.new`**（绝不出现半替换）；
+    - 脚本自己删自己；路径与编码规则与启动器自升级共用一套（中文目录也不会读歪）。
     """
     if not pending:
         return None
-    bat_path = os.path.join(tempfile.gettempdir(), "llama_selfupdate.bat")
-    lines = ["@echo off", "chcp 65001 >nul"]
-    if pid:
-        try:
-            p = int(pid)
-        except (TypeError, ValueError):
-            p = 0
-        if p > 0:
-            lines.append(f":wait")
-            lines.append(f"tasklist /fi \"PID eq {p}\" | find \"{p}\" >nul")
-            lines.append("if not errorlevel 1 (ping -n 3 127.0.0.1 >nul & goto wait)")
-    for name in pending:
-        safe = str(name).replace('"', "")
-        new_q = f'"{os.path.join(target_dir, safe + ".new")}"'
-        dst_q = f'"{os.path.join(target_dir, safe)}"'
-        lines.append(f"if exist {new_q} move /y {new_q} {dst_q}")
-    with open(bat_path, "w", encoding="utf-8") as f:
-        f.write("\r\n".join(lines) + "\r\n")
+    from .launcher_updater import _bat_safe, _encode_bat, exit_mark_path
+
+    # 同样按 pid 命名：别把上一次还在跑的延迟替换脚本覆盖掉
+    bat_path = os.path.join(tempfile.gettempdir(), "llama_selfupdate_%d.bat" % os.getpid())
+    tdir = _bat_safe(target_dir)
+    lines = ["@echo off", "setlocal enableextensions", "set UP_TRIES=0"]
+    p = 0
+    try:
+        p = int(pid) if pid else 0
+    except (TypeError, ValueError):
+        p = 0
+    if p > 0:
+        mark = _bat_safe(exit_mark_path())
+        lines += [
+            ":wait",
+            f'if exist "{mark}" goto go',
+            "set /a UP_TRIES+=1",
+            f"if %UP_TRIES% GEQ {int(tries)} goto go",
+            f"ping -n {int(sleep_s) + 1} 127.0.0.1 >nul",
+            "goto wait",
+            ":go",
+        ]
+    for i, name in enumerate(pending):
+        safe = str(name).replace('"', "").replace("&", "").replace("|", "").replace("^", "")
+        if not safe:
+            continue
+        new_q = f'"{os.path.join(tdir, safe + ".new")}"'
+        dst_q = f'"{os.path.join(tdir, safe)}"'
+        tag = f"f{i}"
+        lines += [
+            f"set /a UP_N_{tag}=0",
+            f":rp_{tag}",
+            f"if not exist {new_q} goto nx_{tag}",
+            f"move /y {new_q} {dst_q} >nul",
+            f"if not errorlevel 1 goto nx_{tag}",
+            f"set /a UP_N_{tag}+=1",
+            f"if %UP_N_{tag}% GEQ {int(per_file)} goto nx_{tag}",
+            "ping -n 2 127.0.0.1 >nul",
+            f"goto rp_{tag}",
+            f":nx_{tag}",
+        ]
+    lines += ['del /f /q "%~f0" >nul 2>nul', "endlocal"]
+    raw, _codec = _encode_bat("\r\n".join(lines) + "\r\n", target_dir)
+    with open(bat_path, "wb") as f:
+        f.write(raw)
     try:
         import subprocess
-        CREATE_NEW_GROUP = 0x00000200
+        CREATE_NEW_PROCESS_GROUP = 0x00000200
         DETACHED_PROCESS = 0x00000008
         CREATE_NO_WINDOW = 0x08000000
         subprocess.Popen(
             ["cmd", "/c", bat_path],
-            creationflags=CREATE_NEW_GROUP | DETACHED_PROCESS | CREATE_NO_WINDOW,
+            creationflags=CREATE_NEW_PROCESS_GROUP | DETACHED_PROCESS | CREATE_NO_WINDOW,
             close_fds=True,
         )
     except Exception:

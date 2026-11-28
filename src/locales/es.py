@@ -1193,6 +1193,7 @@ STRINGS = {
     "升级完成": "Actualización completada",
     "升级脚本还在等程序退出": "El script de actualización sigue esperando a que salga la app",
     "程序没能正常退出，已放弃替换（原版本可以正常打开）；请先在托盘图标上右键退出，再重新升级": "La aplicación no se cerró correctamente, así que se canceló la sustitución (tu versión actual sigue abriendo con normalidad). Cierra con el botón derecho en el icono de la bandeja y vuelve a actualizar",
+    "安装路径里有当前系统读不懂的字符，请先把本程序移到纯英文路径（例如 D:\\llama.cpp\\launcher）再升级：{0}": "La ruta de instalación contiene caracteres que este sistema no puede leer. Mueve la aplicación a una ruta en inglés (por ejemplo D:\\llama.cpp\\launcher) y vuelve a actualizar: {0}",
     "单文件版": "Versión de archivo único",
     "单文件版只换一个 exe；便携目录版旁边还有 _internal 依赖目录，\n升级时会连依赖一起换，你自己的 config.json、日志、统计都不会动。": "La versión de archivo único cambia un exe; la portable tiene además la carpeta de dependencias _internal,\nque también se reemplaza — tu config.json, registros y estadísticas no se tocan.",
     "启动器升级结果：{0}（标记 {1}）": "Resultado de la actualización: {0} (código {1})",
