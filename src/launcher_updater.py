@@ -36,7 +36,7 @@ CREATE_NO_WINDOW = 0x08000000
 #: 替换脚本写回的标记码（ASCII，避免 bat 写中文时的编码坑），界面按 key 翻译
 RESULT_OK = "ok"
 RESULT_CODES = ("ok", "fail_locked", "fail_internal_locked", "fail_copy_internal",
-                "fail_move_exe", "fail_rollback", "pending")
+                "fail_move_exe", "fail_rollback", "fail_alive", "pending")
 
 
 def result_text(code):
@@ -44,6 +44,8 @@ def result_text(code):
     return {
         RESULT_OK: t('升级完成'),
         "pending": t('升级脚本还在等程序退出'),
+        "fail_alive": t('程序没能正常退出，已放弃替换（原版本可以正常打开）；'
+                        '请先在托盘图标上右键退出，再重新升级'),
         "fail_locked": t('旧程序文件被占用（可能还没退出），已取消替换，原版本可以正常打开'),
         "fail_internal_locked": t('旧程序目录被占用，已取消替换，原版本可以正常打开'),
         "fail_copy_internal": t('新文件复制失败（磁盘空间不足或被安全软件拦截），已恢复原版本'),
@@ -355,22 +357,44 @@ def read_last_result():
     return code or None
 
 
-def _wait_for_exit(pid):
-    """bat 里等本进程退出的片段：最多约 60 秒，避免误判时永久卡住。"""
+def _wait_for_exit(pid, res=None, tries=8, sleep_s=2, kill_wait_s=3):
+    """bat 里等本进程退出的片段：**等不到就明确失败，绝不去动文件**。
+
+    v0.6.6 重写。老做法有两处坑：
+
+    1. `ping -n 2` 每秒一次、轮 40 次，一次升级要派生约 80 个进程（白烧 CPU）；
+    2. 更要命的是轮询耗尽后**照样 goto go 往下走**，去 move 正被占用的 exe ——
+       用户看到的就是「终端开在那儿什么都没做」，最后拿到一个含义模糊的
+       fail_locked，还分不清是没退干净还是文件被别的程序锁着。
+
+    现在：低频轮询（默认 8 次 × 2 秒，约 16 秒，最多 16 次派生）→ 判定没退就
+    `taskkill` 救援一次（此刻界面已存盘、已停服务，强杀是可接受的）→ 还在就写
+    `fail_alive` 直接结束，把真实原因留给下次启动的界面提示。
+    """
     try:
         p = int(pid)
     except (TypeError, ValueError):
         p = 0
     if p <= 0:
         return []
+    res = res or res_path()
+    # tasklist /nh 各列之间都是空格，用 " <pid> " 比裸 "<pid>" 不容易误命中别的进程
+    chk = f'tasklist /nh /fi "PID eq {p}" 2>nul | find " {p} " >nul'
     return [
         ":wait",
-        f'tasklist /nh /fi "PID eq {p}" | find "{p}" >nul',
+        chk,
         "if errorlevel 1 goto go",
         "set /a UP_TRIES+=1",
-        "if %UP_TRIES% GEQ 40 goto go",
-        "ping -n 2 127.0.0.1 >nul",
+        f"if %UP_TRIES% GEQ {int(tries)} goto rescue",
+        f"ping -n {int(sleep_s) + 1} 127.0.0.1 >nul",
         "goto wait",
+        ":rescue",
+        f"taskkill /pid {p} /t /f >nul 2>nul",
+        f"ping -n {int(kill_wait_s) + 1} 127.0.0.1 >nul",
+        chk,
+        "if errorlevel 1 goto go",
+        f'echo fail_alive> "{res}"',
+        "goto end",
         ":go",
     ]
 
@@ -388,6 +412,8 @@ def schedule_replace(new_exe, current_exe, pid=None, restart=True, internal_dir=
     - `internal_dir` 给了值：便携版，连 `_internal` 一起换（新内容先在 stage 目录里
       备齐），用户自己的 `config.json` / `logs` / `stats.json` 一个都不碰。
     - 结果写进 `res_path`（只有 ASCII 标记码），下次启动由界面翻成提示。
+    - 脚本本身没有任何控制台窗口（DETACHED_PROCESS），也不打印东西，
+      等退出阶段最多派生十来个进程，不占资源。
 
     返回 bat 路径；准备阶段失败抛 UpdateError。
     """
@@ -405,9 +431,10 @@ def schedule_replace(new_exe, current_exe, pid=None, restart=True, internal_dir=
 
     lines = ["@echo off", "chcp 65001 >nul", "setlocal enableextensions",
              "set UP_TRIES=0"]
-    lines += _wait_for_exit(pid)
-    lines += [f'echo pending> "{res}"',
-              f'if exist "{bak}" del /f /q "{bak}"']
+    # 一进脚本就先落 pending：等待退出这段时间用户若又开了一个实例，界面能提示「正在升级」
+    lines += [f'echo pending> "{res}"']
+    lines += _wait_for_exit(pid, res)
+    lines += [f'if exist "{bak}" del /f /q "{bak}"']
 
     if internal_dir:
         # 便携版：exe + _internal 都要换，先挪旧的，再放新的，全程可回滚
@@ -426,8 +453,9 @@ def schedule_replace(new_exe, current_exe, pid=None, restart=True, internal_dir=
             f'if errorlevel 1 (echo fail_move_exe> "{res}" & goto rollback)',
             f'if exist "{old_internal}" rd /s /q "{old_internal}"',
             f'del /f /q "{bak}" >nul 2>nul',
-            (f'start "" "{current_exe}"' if restart else "rem 不自动重启"),
+            # 先写 ok 再拉起来：反过来的话新实例启动时可能读到 pending，白报一句「还在升级」
             f'echo ok> "{res}"',
+            (f'start "" "{current_exe}"' if restart else "rem 不自动重启"),
             "goto end",
             ":rollback",
             f'if exist "{tgt_internal}" rd /s /q "{tgt_internal}"',
@@ -446,8 +474,9 @@ def schedule_replace(new_exe, current_exe, pid=None, restart=True, internal_dir=
             f'move /y "{new_exe}" "{current_exe}" >nul',
             f'if errorlevel 1 (echo fail_move_exe> "{res}" & goto rollback_exe)',
             f'del /f /q "{bak}" >nul 2>nul',
-            (f'start "" "{current_exe}"' if restart else "rem 不自动重启"),
+            # 先写 ok 再拉起来：反过来的话新实例启动时可能读到 pending，白报一句「还在升级」
             f'echo ok> "{res}"',
+            (f'start "" "{current_exe}"' if restart else "rem 不自动重启"),
             "goto end",
             ":rollback_exe",
             f'move /y "{bak}" "{current_exe}" >nul',
@@ -458,9 +487,10 @@ def schedule_replace(new_exe, current_exe, pid=None, restart=True, internal_dir=
         f.write(_bat(lines))
     try:
         DETACHED_PROCESS = 0x00000008
-        CREATE_NEW_GROUP = 0x00000200
+        CREATE_NEW_PROCESS_GROUP = 0x00000200
+        # DETACHED_PROCESS：脚本没有任何控制台 → 升级全程不会闪出黑色终端窗口
         subprocess.Popen(["cmd", "/c", bat_path],
-                         creationflags=DETACHED_PROCESS | CREATE_NEW_GROUP | CREATE_NO_WINDOW,
+                         creationflags=DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW,
                          close_fds=True)
     except Exception as e:
         raise UpdateError(t('无法启动替换脚本：{0}').format(e)) from e

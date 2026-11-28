@@ -1192,6 +1192,7 @@ STRINGS = {
     "升级失败": "Échec de la mise à jour",
     "升级完成": "Mise à jour terminée",
     "升级脚本还在等程序退出": "Le script de mise à jour attend encore la fermeture de l'application",
+    "程序没能正常退出，已放弃替换（原版本可以正常打开）；请先在托盘图标上右键退出，再重新升级": "L'application ne s'est pas fermée proprement, le remplacement a donc été annulé (votre version actuelle s'ouvre toujours normalement). Quittez via le clic droit sur l'icône de la zone de notification, puis relancez la mise à jour",
     "单文件版": "Version fichier unique",
     "单文件版只换一个 exe；便携目录版旁边还有 _internal 依赖目录，\n升级时会连依赖一起换，你自己的 config.json、日志、统计都不会动。": "La version fichier unique remplace un exe ; le dossier portable contient aussi le dossier de dépendances _internal,\nlui aussi remplacé — votre config.json, vos journaux et vos statistiques restent intacts.",
     "启动器升级结果：{0}（标记 {1}）": "Résultat de la mise à jour du lanceur : {0} (code {1})",

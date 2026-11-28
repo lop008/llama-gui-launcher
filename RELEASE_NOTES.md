@@ -1,6 +1,83 @@
 # LLama 启动器 发布说明 / Release Notes
 
-> 最新版本 / Latest release: **v0.6.5** · 发布日期 / Released: 2026-11-28
+> 最新版本 / Latest release: **v0.6.6** · 发布日期 / Released: 2026-11-29
+
+---
+
+# LLama 启动器 v0.6.6 发布说明 / Release Notes
+
+> ⚠️ **v0.6.5 的用户请手动下载覆盖**：坏掉的正是「启动器自带的升级」，它没法把自己修好。
+> ⚠️ **On v0.6.5? Download and replace the file by hand** — the broken thing is the built-in updater itself.
+
+## English
+
+A one-bug release: pressing "upgrade the launcher" looked like nothing happened — the app slid into the
+system tray and the replacement script waited for an exit that never came.
+
+### Fixes
+
+- **Self-update no longer leaves the program running** — the update dialog ended with
+  `QApplication.quit()`, which exits only the innermost event loop, i.e. the dialog's own modal loop. The
+  main window stayed alive and its close handler then hid it to the tray, so the process never ended, the
+  exe stayed locked, and the swap script could not begin. The dialog now exits through the same
+  `quit_app()` as the tray / menu "Exit" (it sets the quitting flag, which skips the tray branch), and it
+  stops `llama-server` quietly on the way out: VRAM is freed, `llama-server.exe` is unlocked, and the
+  modal "stop the service too?" question — which nobody is there to answer during an update — can no
+  longer stall the exit.
+- **The swap script neither stalls nor forces its way through** — it polled `tasklist` once per second, 40
+  times (about 80 spawned processes per upgrade), and when that budget ran out it tried to move the
+  still-locked exe anyway, ending in a vague "file in use". It now polls at low frequency (8 × 2 s), makes
+  one rescue `taskkill` (by then the config is saved and the service stopped, so killing is acceptable),
+  and if the process still lives it records a new `fail_alive` reason and **stops before touching a single
+  file**: never a half-replaced install.
+- **Every outcome now explains itself** — waiting / no clean exit / file in use / copy failed / rolled
+  back are written to a marker file and reported once, in your UI language, on the next launch
+  (`fail_alive` is newly translated into all 8 languages).
+- Resource and hygiene: no console window at any point during the upgrade, roughly ten processes spawned
+  instead of eighty, the `pending` / `ok` markers rewritten so a second instance says "an update is in
+  progress" and the freshly launched build no longer claims it is "still waiting to exit", and a
+  misnamed process-creation flag corrected to `CREATE_NEW_PROCESS_GROUP`.
+
+### Downloads
+
+| File | Description |
+|------|-------------|
+| `LLama-Launcher-v0.6.6-win-x64.exe` | Single-file build (x64) — no Python required |
+| `LLama-Launcher-v0.6.6-win-x64-portable.zip` | Portable build (x64) — extract and run |
+| `LLama-Launcher-v0.6.6-win-arm64.exe` | Single-file build (ARM64, Snapdragon / Windows on ARM) |
+| `LLama-Launcher-v0.6.6-win-arm64-portable.zip` | Portable build (ARM64) — extract and run |
+| `Arm64.bat` | One-click launcher for ARM64 — put it next to the exe, it always starts the arm64 build |
+
+## 中文
+
+只修一件事：**在程序里点「立即升级」之后像什么都没发生**——程序缩进右下角托盘，替换脚本一直等一个不会来的退出。
+
+### 🐛 修复
+
+- **自升级不再把程序留在后台**：升级对话框最后只调了 `QApplication.quit()`，而它只退**最内层**那一圈事件循环
+  （也就是对话框自己的模态循环）。主窗口还活着，关窗口又正好落进「最小化到托盘」分支，于是进程根本没收尾、
+  exe 一直被占用、替换脚本没法开工。现在走和托盘/菜单「退出」完全同一条 `quit_app()`（置退出标记、绕开托盘
+  分支），并在离开前**静默停掉 llama-server**：腾显存、解锁 `llama-server.exe`，也不会卡在「退出时是否停止
+  服务？」这个升级时没人在场的模态提问上。
+- **替换脚本不再干等，也不再硬冲**：原来每秒 `tasklist` 查一次、连查 40 次（一次升级派生约 80 个进程），
+  查完预算还照样去 move 正被占用的 exe，最后只给一个含糊的「文件被占用」。现在改成 8 次 × 2 秒低频轮询 →
+  救援 `taskkill` 一次（此时配置已存盘、服务已停，强杀是可接受的）→ 还不退就记一条新原因 `fail_alive`
+  并**在碰任何文件之前停下**：绝不留下半替换的目录。
+- **每种结果都会说清楚**：等待中 / 没能正常退出 / 文件被占用 / 复制失败 / 已自动回滚，都写进标记文件，
+  下次启动按你的界面语言提示一次（新增的 `fail_alive` 已覆盖全部 8 种语言）。
+- 资源与细节：升级全程不出现任何控制台窗口；等待阶段约派生十个进程（原来八十）；`pending` / `ok` 落盘顺序
+  调整——等待期间再开一个实例会提示「正在升级」，新版起来后也不会误报「还在等退出」；顺手修正一个写错的
+  进程创建标志名（`CREATE_NEW_PROCESS_GROUP`）。
+
+### 下载
+
+| 文件 | 说明 |
+|------|------|
+| `LLama-Launcher-v0.6.6-win-x64.exe` | 单文件版（x64），无需 Python，双击即用 |
+| `LLama-Launcher-v0.6.6-win-x64-portable.zip` | 便携版（x64），解压即用 |
+| `LLama-Launcher-v0.6.6-win-arm64.exe` | 单文件版（ARM64，骁龙本 / Windows on ARM） |
+| `LLama-Launcher-v0.6.6-win-arm64-portable.zip` | 便携版（ARM64），解压即用 |
+| `Arm64.bat` | ARM64 一键启动脚本，与 exe 同目录双击即可（永远优先 arm64） |
 
 ---
 

@@ -1192,6 +1192,7 @@ STRINGS = {
     "升级失败": "Update failed",
     "升级完成": "Update completed",
     "升级脚本还在等程序退出": "The update script is still waiting for the app to exit",
+    "程序没能正常退出，已放弃替换（原版本可以正常打开）；请先在托盘图标上右键退出，再重新升级": "The app didn't exit cleanly, so the replacement was aborted (your current version still opens fine). Quit it from the tray icon's right-click menu, then upgrade again",
     "单文件版": "Single-file build",
     "单文件版只换一个 exe；便携目录版旁边还有 _internal 依赖目录，\n升级时会连依赖一起换，你自己的 config.json、日志、统计都不会动。": "A single-file build replaces one exe; a portable folder also has an _internal dependency folder,\nwhich gets replaced too — your own config.json, logs and stats are left untouched.",
     "启动器升级结果：{0}（标记 {1}）": "Launcher update result: {0} (code {1})",

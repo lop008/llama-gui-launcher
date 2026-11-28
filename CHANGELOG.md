@@ -1,6 +1,35 @@
 # Changelog
 
 All notable changes to LLama 启动器 / LLama Launcher.
+## [0.6.6] - 2026-11-29
+
+Self-update hotfix. Upgrading the launcher from inside it did nothing you could see: the app sank into the
+system tray and the replacement script waited for an exit that never came. **If you are on v0.6.5, please
+download this build and replace the file by hand — that build's own updater is the thing that is broken.**
+
+### Fixes
+
+- **Self-update left the program running** — the update dialog ended with `QApplication.quit()`, which only
+  exits the innermost event loop, i.e. the dialog's own modal loop. The main window stayed alive, and its
+  close handler then hid it to the tray, so the process never ended and the replacement script could not
+  touch the exe. The dialog now uses the same `quit_app()` path as the tray/menu "Exit" (it sets the
+  quitting flag, which skips the tray branch), and it stops `llama-server` quietly first: that frees VRAM,
+  unlocks `llama-server.exe`, and avoids the modal "stop the service too?" question nobody is there to
+  answer during an update.
+- **The script polled for about 40 seconds and then forced ahead** — the wait loop ran `tasklist` once per
+  second, 40 times (≈80 spawned processes per upgrade), and when the budget ran out it still tried to move
+  the in-use exe, which could only end in a vague `fail_locked`: exactly the "a terminal opened and did
+  nothing" experience. It now polls at low frequency (8 × 2 s), then makes one rescue `taskkill` (config is
+  saved and the service stopped by then, so killing is safe), and if the process still lives it writes a new
+  `fail_alive` marker and stops **before touching a single file** — a half-replaced install is far worse
+  than no install at all. The reason surfaces on the next launch.
+- **Two races in the result marker** — `pending` is written before the wait, so a second instance started
+  during the wait is told an update is in progress; `ok` is written before relaunching, so the new instance
+  no longer briefly claims it is "still waiting to exit".
+- Resource and hygiene: the upgrade never shows a console window (`DETACHED_PROCESS`, every child call
+  redirected), the wait phase spawns about ten processes instead of eighty, and the misnamed
+  `CREATE_NEW_GROUP` flag is now `CREATE_NEW_PROCESS_GROUP`.
+
 ## [0.6.5] - 2026-11-28
 
 Four rounds of user feedback folded into one release (v0.6.1 - v0.6.4 were never published individually): a launch-script sanity
