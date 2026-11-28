@@ -163,7 +163,8 @@
 
 `_probe_primitives*.py`（bat 原语在无控制台 cmd 下逐条实测）、`_probe_paths.py` / `_probe_rndir.py`
 （短名与目录改名句柄探针）、`_rehearse*.py` / `_rehearse4.py`（真包演练）、`_dbg_locked.py`（抓 cmd 中途撒手的 stderr）、
-`_gen_check.py`（三档脚本人眼复核）、`_pyz_updater_check.py`（包内代码验针）。
+`_gen_check.py`（三档脚本人眼复核）、`_pyz_updater_check.py`（包内代码验针）、
+`_live_handshake_v066b.py`（真跑新产物验证退出握手）、`_verify_assets_v066b.py`（资产 PE 头与 zip 结构）。
 
 ## 给用户的话
 
