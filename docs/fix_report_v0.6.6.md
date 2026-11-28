@@ -125,13 +125,33 @@
 脚本改为 `schedule_replace(launch=False)` 只生成，真正点火放在 `_quit_for_update()` 里、马上退出之前
 （`launch_replace(bat)`）。否则对话框弹出后用户在确认框上多坐一分钟，脚本就已经开始倒计时、可能把还没退的程序强杀。
 
+## ⑨ 收尾顺序：安装一致了就先落结论、先拉新版，打扫放到最后
+
+快路演练（`_rehearse5_fastpath.py`）第一次真跑时抓到一件我自己设计上的疏漏：脚本已经把 exe 和
+`_internal` **全部换成了新版**，却在「打扫旧文件」那一段之前断了气——结果目录里留着 `.bak`、
+`_internal.old` 和暂存目录，结论文件还停在 `pending`，新版也没被拉起来。用户看到的是
+「程序没升级、还提示正在升级」，而磁盘上其实已经是新版了。这种状态比失败更难看。
+
+- **改法**：把顺序改成「最后一次 `move` 完成 → `echo ok` → `start` 新 exe → 再 `rd _internal.old` /
+  `del .bak` / `rd 暂存`」。也就是说**结论与可用性先落地，打扫可以被打断**。最坏情况只留几个待清理的
+  旧文件（下次升级开头本来就会先清残留），安装本身、提示、新版进程都是对的。
+- **顺带修掉一个误报**：`echo ok` 必须在 `start` 之前，否则新实例启动时读到 `pending`，会白弹一句
+  「还在等程序退出」。
+- **验证**（`_test_selfupdate.py` 第 15 节，6 条断言，英文目录与中文目录各一档）：用路径精确匹配区分
+  「脚本开头清上回残留」与「本轮换完之后的打扫」，钉死三次先后关系——新 exe 那次 `move` 在 `echo ok`
+  之前、`echo ok` 在 `start` 之前、`echo ok` 在本轮 `.bak` / `_internal.old` 删除之前。
+  全量 **130/130 PASSED**。
+- **重跑演练**：改完之后同一套快路演练连着跑两次，都 **ALL PASSED**（7.9 秒 / 7.2 秒，含自动重启与
+  打扫干净），且用的是修好之后重新打包的产物。
+
 ---
 
 ## 发版物料与验包记录
 
 - 版本号：`src/__init__.py` → `0.6.6`（唯一版本源，本轮不升版本号，按用户要求**原地替换**已发布的 5 个资产）。
-- 语言表：新增 1 条「安装路径里有当前系统读不懂的字符…」，7 张表各 **1201 条 · 缺失 0 · 多余 0 · errors 0**。
-- 测试：`_test_selfupdate.py` **124/124**；`_test_all.py` **20 套件全通过**（484 秒）；
+- 语言表：新增 1 条「安装路径里有当前系统读不懂的字符…」，7 张表各 **1201 条 · 缺失 0 · 多余 0 · errors 0**
+  （⑨ 那轮只改脚本收尾顺序，没有新增界面文案，语言表未再变动，所以不必因此重打包）。
+- 测试：`_test_selfupdate.py` **130/130**；`_test_all.py` **20 套件全通过**（484 秒）；
   `_test_arm_bat.py` / `_test_bat_eol.py` OK。
 - **真实演练**（`_rehearse4.py`，不入库）：把**真正发布出去的 v0.6.6 便携包**复制成「已安装的程序」并真的跑起来
   （它的 `main.py` 还不会写退出记号，完全等同 v0.6.5 / 早先 v0.6.6 用户），再用修复后的代码生成并点火替换脚本，
@@ -142,6 +162,12 @@
   没有空转的 `cmd.exe` → 演练目录清干净。脚本实测按 **cp936** 存（便携版 exe 名带中文、D 卷无 8.3 短名），
   76 行里**没有一处管道 / find / tasklist**。演练期间的 `taskkill` **一律按可执行文件路径过滤**，
   不会误伤用户自己开着的启动器。
+- **快路演练**（`_rehearse5_fastpath.py`，不入库）：与上一条成对。这次把**新打的便携包**装到
+  `D:\模型 与 启动器\程序 目录\`（中文 + 空格，D 卷无 8.3 短名，专门踩 OEM 代码页那一档），
+  真跑起来之后**用 `WM_CLOSE` 模拟用户正常点 X**，全程不干预：脚本看到退出记号立刻放行。
+  **实测 7.9 秒 / 7.2 秒（连着两次都 ALL PASSED）**：`pending → ok`、旧进程自己散伙（rc=0，不是被强杀）、
+  新版自动重启、exe 与 `_internal` 都换成新版、`config.json` 仍是程序自己的有效配置（28 个键、`language` 未变）、
+  不留 `.bak` / `.new` / `_internal.old` / 暂存目录 / 临时 bat。脚本实测按 **cp936** 编码存放并能原样读回中文路径。
 - 四个安装包验包（每个都过）：PE 头（x64 `0x8664` / arm64 `0xAA64`）→ Windows 版本资源 `0.6.6` →
   PYZ 内嵌 7 张语言表 → **包内代码就是修好的那份**（`exit_mark_path` / `mark_exiting` / `_encode_bat` /
   `stage_dir_for` / `launch_replace` / `fail_internal_locked` 命中，对话框含 `_quit_for_update` / `_main_window`；
@@ -162,7 +188,9 @@
 ## 取证脚本（不入库，留作复现依据）
 
 `_probe_primitives*.py`（bat 原语在无控制台 cmd 下逐条实测）、`_probe_paths.py` / `_probe_rndir.py`
-（短名与目录改名句柄探针）、`_rehearse*.py` / `_rehearse4.py`（真包演练）、`_dbg_locked.py`（抓 cmd 中途撒手的 stderr）、
+（短名与目录改名句柄探针）、`_rehearse*.py` / `_rehearse4.py`（真包演练·慢路）、`_rehearse5_fastpath.py`
+（真包演练·快路，中文安装目录 + 正常点 X）、`_show_bat.py`（把生成的 bat 逐行打印人眼复核）、
+`_dbg_locked.py`（抓 cmd 中途撒手的 stderr）、
 `_gen_check.py`（三档脚本人眼复核）、`_pyz_updater_check.py`（包内代码验针）、
 `_live_handshake_v066b.py`（真跑新产物验证退出握手）、`_verify_assets_v066b.py`（资产 PE 头与 zip 结构）。
 

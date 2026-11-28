@@ -50,8 +50,11 @@ component is the updater itself, so it cannot fix itself.**
 - **The llama.cpp updater had the same blocking line** (`tasklist … | find …`) in its delayed-replacement
   script, so files staged as `.new` were never applied and another invisible process was left behind.
   Rewritten the same way: built-ins only, bounded wait, self-deleting, never half-applied.
-- Marker hygiene: `pending` is written before the wait and `ok` before relaunching, and the misnamed
-  `CREATE_NEW_GROUP` constant is now `CREATE_NEW_PROCESS_GROUP`.
+- Marker hygiene and cleanup order: `pending` is written before the wait, and once the last rename is done the
+  script records `ok` **and launches the new build before** it deletes `.bak` / `_internal.old` / the staging
+  directory. A rehearsed run caught the opposite order leaving a fully upgraded install reporting "still
+  upgrading" with the new build never started; the swept files are now the only thing an interruption can cost.
+  The misnamed `CREATE_NEW_GROUP` constant is now `CREATE_NEW_PROCESS_GROUP`.
 
 ### Notes
 

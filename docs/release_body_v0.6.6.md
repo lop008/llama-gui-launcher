@@ -14,9 +14,13 @@ A GUI launcher for llama.cpp local LLMs. Auto-scan models, visual parameter tuni
 
 > 🔁 **本包的资产在 11-29 当天重新出过一次**：早些时候下载的 v0.6.6 里，自升级脚本仍会在第一步永久卡住
 > （原因见下面第 2 条），而版本号没变，「检查更新」会告诉你「已是最新」。**当天装过的请重新下载覆盖一次。**
+> 重出的这一版还顺手加固了替换脚本的收尾顺序：**换完文件先写结论、先把新版拉起来，最后才删旧文件**，
+> 所以万一打扫那一步被打断，也不会出现「其实已经升级好了，界面却说还在升级」。
 > 🔁 **These assets were re-cut on 29 Nov.** An earlier v0.6.6 download still contains the blocking script,
 > and since the version number is unchanged "Check for updates" will say you are up to date — **please
 > download once more and replace the files.**
+> The re-cut build also hardens the cleanup order: **the result is recorded and the new build is launched
+> before any old file is deleted**, so an interrupted sweep can never make a finished upgrade look pending.
 
 ### 本次更新 / What's New in v0.6.6
 
