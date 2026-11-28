@@ -242,14 +242,18 @@ class LauncherUpdateDialog(QDialog):
         internal_dir = None
         try:
             if path.lower().endswith(".zip"):
-                # 便携版：先在临时目录解压备齐，替换脚本只做搬运，失败也能整段回滚
-                stage = os.path.join(tempfile.gettempdir(), "llama_launcher_stage")
+                # 便携版：先在**程序自己旁边**解压备齐。同一个盘意味着替换只是目录改名：
+                # 不复制 47MB、不受 bat 代码页影响，也不碰 xcopy
+                stage = up.stage_dir_for(sys.executable)
                 got = up.extract_package(path, stage)
                 new_exe, internal_dir = got["exe"], got["internal"]
             else:
                 new_exe = path
-            up.schedule_replace(new_exe, sys.executable, pid=os.getpid(), restart=True,
-                                internal_dir=internal_dir)
+            # 只生成脚本、先不点火：等待预算要从「真的要退出」那一刻起算。否则用户在下面
+            # 这个提示框上多坐一分钟，脚本会把他当成卡死而强杀进程
+            self._update_bat = up.schedule_replace(
+                new_exe, sys.executable, pid=os.getpid(), restart=True,
+                internal_dir=internal_dir, launch=False)
         except Exception as e:
             self._fail(str(e))
             return
@@ -280,6 +284,7 @@ class LauncherUpdateDialog(QDialog):
         现在走主窗口的 `quit_app()`：它会把 `_quitting` 置位绕开托盘分支，再退事件循环。
         """
         mw = self._main_window()
+        bat = getattr(self, "_update_bat", None)
         if mw is not None:
             # 先安静停掉 llama-server：腾显存、解锁 llama-server.exe，
             # 同时避开主窗口 closeEvent 里「是否同时停止服务？」那个模态提问——
@@ -289,9 +294,21 @@ class LauncherUpdateDialog(QDialog):
                     mw.server.stop()
             except Exception:
                 pass
+            if bat:
+                # 脚本要在「马上要退」的这一刻才点火：它的等待预算是从这里开始数的
+                try:
+                    up.launch_replace(bat)
+                except Exception as e:
+                    self._fail(str(e))      # 没点着就别退，退了等于什么都没做
+                    return
             try:
                 mw.quit_app()
                 return
+            except Exception:
+                pass
+        if bat:
+            try:
+                up.launch_replace(bat)
             except Exception:
                 pass
         QApplication.instance().quit()

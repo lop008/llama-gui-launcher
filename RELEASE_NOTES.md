@@ -6,37 +6,78 @@
 
 # LLama 启动器 v0.6.6 发布说明 / Release Notes
 
-> ⚠️ **v0.6.5 的用户请手动下载覆盖**：坏掉的正是「启动器自带的升级」，它没法把自己修好。
-> ⚠️ **On v0.6.5? Download and replace the file by hand** — the broken thing is the built-in updater itself.
+> 🔁 **Assets re-cut on 29 Nov.** An earlier v0.6.6 download still contains the blocking replacement
+> script (cause 2 below), and the version number did not change — so "Check for updates" will tell you
+> you are up to date. **Download once more and replace the files.**
+> 🔁 **本包资产在 11-29 重新出过一次**：当天早些时候下载的 v0.6.6 仍带着会卡死的替换脚本（下面第 2 条），
+> 而版本号没变，「检查更新」会告诉你已是最新——**请重新下载覆盖一次**。
+
+> ⚠️ **v0.6.5 的用户请手动下载覆盖 / On v0.6.5? Download and replace the file by hand** —
+> 坏掉的正是「启动器自带的升级」，它没法把自己修好 / the broken thing is the built-in updater itself.
 
 ## English
 
-A one-bug release: pressing "upgrade the launcher" looked like nothing happened — the app slid into the
-system tray and the replacement script waited for an exit that never came.
+What looks like one symptom — "I pressed upgrade, the app slid into the tray, and a terminal window just
+sat there doing nothing" — turned out to be **four independent bugs**, found by running the real shipped
+package through three instrumented rehearsals of the update path.
 
 ### Fixes
 
-- **Self-update no longer leaves the program running** — the update dialog ended with
-  `QApplication.quit()`, which exits only the innermost event loop, i.e. the dialog's own modal loop. The
-  main window stayed alive and its close handler then hid it to the tray, so the process never ended, the
-  exe stayed locked, and the swap script could not begin. The dialog now exits through the same
-  `quit_app()` as the tray / menu "Exit" (it sets the quitting flag, which skips the tray branch), and it
-  stops `llama-server` quietly on the way out: VRAM is freed, `llama-server.exe` is unlocked, and the
-  modal "stop the service too?" question — which nobody is there to answer during an update — can no
-  longer stall the exit.
-- **The swap script neither stalls nor forces its way through** — it polled `tasklist` once per second, 40
-  times (about 80 spawned processes per upgrade), and when that budget ran out it tried to move the
-  still-locked exe anyway, ending in a vague "file in use". It now polls at low frequency (8 × 2 s), makes
-  one rescue `taskkill` (by then the config is saved and the service stopped, so killing is acceptable),
-  and if the process still lives it records a new `fail_alive` reason and **stops before touching a single
-  file**: never a half-replaced install.
-- **Every outcome now explains itself** — waiting / no clean exit / file in use / copy failed / rolled
-  back are written to a marker file and reported once, in your UI language, on the next launch
-  (`fail_alive` is newly translated into all 8 languages).
-- Resource and hygiene: no console window at any point during the upgrade, roughly ten processes spawned
-  instead of eighty, the `pending` / `ok` markers rewritten so a second instance says "an update is in
-  progress" and the freshly launched build no longer claims it is "still waiting to exit", and a
-  misnamed process-creation flag corrected to `CREATE_NEW_PROCESS_GROUP`.
+- **The process never exited** — the update dialog ended with `QApplication.quit()`, which exits only the
+  innermost event loop, i.e. the dialog's own modal loop. The main window stayed alive and its close
+  handler then hid it to the tray, so the process never ended, the exe stayed locked, and the swap script
+  could not begin. The dialog now exits through the same `quit_app()` as the tray / menu "Exit" (it sets
+  the quitting flag, which skips the tray branch), and it stops `llama-server` quietly on the way out:
+  VRAM is freed, `llama-server.exe` is unlocked, and the modal "stop the service too?" question — which
+  nobody is there to answer during an update — can no longer stall the exit.
+- **The script blocked forever on its very first line** — `find.exe` and `findstr.exe` block *permanently*
+  in a `cmd` started without a console (both piped input and `< file` were measured), and the script is
+  launched with `DETACHED_PROCESS`. The old `tasklist … | find …` therefore never returned: no marker, no
+  rollback, no self-delete — just an invisible `cmd.exe`. The script now contains **no pipes, no `find`,
+  no `tasklist` at all**: the app writes an exit marker when `app.exec()` returns, the script waits for
+  that file using cmd built-ins only (**zero spawned processes** in the happy path, against roughly 80
+  before), and escalates once to `taskkill` if the marker never appears.
+- **Any install path containing non-ASCII characters could not be updated** — the script was saved as
+  UTF-8 while `cmd` parses `.bat` files in the system **OEM codepage**, so a path like `D:\新建文件夹\`
+  arrived as mojibake: measured `xcopy` rc=4, `robocopy` rc=16, `move` hanging outright. Nor is this an
+  edge case: the portable executable is itself named `LLama启动器-win-x64-portable.exe`, and data volumes
+  have 8.3 short names disabled by default. Scripts are now
+  emitted as pure ASCII where possible (8.3 short names) and otherwise encoded in the real OEM codepage,
+  verified to round-trip (214/214 files moved
+  through a Chinese path). A path that even the OEM codepage cannot represent is refused with a clear
+  message instead of failing silently half-way through.
+- **Every update script shared a single filename** — retrying an update overwrote the script a previous run
+  was still executing, and `cmd` abandons a batch file whose contents change under it; that could happen
+  right after it renamed `exe → .bak`, leaving the user with no program. Scripts are now named per process
+  id.
+- **Missing staged content can no longer produce a broken install** — if the staged `_internal` or the new
+  exe disappeared between preparation and execution (realistically: antivirus quarantining the new file),
+  the old script skipped ahead *after* the old files had already been moved away. It now always rolls back
+  and reports `fail_copy_internal` / `fail_move_exe`.
+- **The portable swap no longer copies 47 MB** — new files are staged next to the program, so `_internal`
+  is exchanged by two same-volume directory renames: instant, one fewer moving part, and "the rename
+  fails" doubles as the liveness probe (verified: an open handle inside the directory blocks the rename,
+  while a loaded DLL does not). Retries are bounded and followed by a full rollback.
+- **The llama.cpp updater had the same blocking line** — its delayed-replacement script used the very same
+  `tasklist … | find …`, so files staged as `.new` were never applied and another invisible process was
+  left behind. Rewritten the same way: built-ins only, bounded wait, self-deleting, never half-applied.
+- **Every outcome explains itself** — waiting / no clean exit / file in use / copy failed / rolled back /
+  unreadable path are written to a marker file and reported once, in your UI language, on the next launch.
+- Waiting budget now starts when the app is genuinely leaving: the script is generated with `launch=False`
+  and only started from `_quit_for_update()`, so sitting on the confirmation dialog can no longer get your
+  app force-killed. The `pending` / `ok` markers are ordered so a second instance says "an update is in
+  progress" and the freshly launched build never claims it is "still waiting to exit". A misnamed
+  process-creation flag was corrected to `CREATE_NEW_PROCESS_GROUP`.
+
+### Tests
+
+`_test_selfupdate.py` now runs **124 checks** (44 added in this round), plus the full suite matrix and a
+rehearsal against the actual released portable package. The decisive check runs the generated script the
+way production does — **with no console attached** — which is precisely where the old script hung and what
+a console-attached test could never have caught. Other new checks cover: missing staged content must roll
+back with no leftovers, a real handle holding `_internal` must fail cleanly with the install untouched, a
+Chinese install path must swap the whole folder, script filenames must not collide, and the
+generate-then-launch rhythm.
 
 ### Downloads
 
@@ -50,24 +91,49 @@ system tray and the replacement script waited for an exit that never came.
 
 ## 中文
 
-只修一件事：**在程序里点「立即升级」之后像什么都没发生**——程序缩进右下角托盘，替换脚本一直等一个不会来的退出。
+表面症状只有一个：「点了升级，程序缩进右下角托盘，然后开着一个终端窗口什么也没做」。真正的原因有
+**4 个，互相独立**——是把**已经发布出去的那个包**拿来、给升级链路做了三轮带记录的真实演练才挖出来的。
 
 ### 🐛 修复
 
-- **自升级不再把程序留在后台**：升级对话框最后只调了 `QApplication.quit()`，而它只退**最内层**那一圈事件循环
+- **进程根本没退出**：升级对话框最后只调了 `QApplication.quit()`，而它只退**最内层**那一圈事件循环
   （也就是对话框自己的模态循环）。主窗口还活着，关窗口又正好落进「最小化到托盘」分支，于是进程根本没收尾、
   exe 一直被占用、替换脚本没法开工。现在走和托盘/菜单「退出」完全同一条 `quit_app()`（置退出标记、绕开托盘
   分支），并在离开前**静默停掉 llama-server**：腾显存、解锁 `llama-server.exe`，也不会卡在「退出时是否停止
   服务？」这个升级时没人在场的模态提问上。
-- **替换脚本不再干等，也不再硬冲**：原来每秒 `tasklist` 查一次、连查 40 次（一次升级派生约 80 个进程），
-  查完预算还照样去 move 正被占用的 exe，最后只给一个含糊的「文件被占用」。现在改成 8 次 × 2 秒低频轮询 →
-  救援 `taskkill` 一次（此时配置已存盘、服务已停，强杀是可接受的）→ 还不退就记一条新原因 `fail_alive`
-  并**在碰任何文件之前停下**：绝不留下半替换的目录。
-- **每种结果都会说清楚**：等待中 / 没能正常退出 / 文件被占用 / 复制失败 / 已自动回滚，都写进标记文件，
-  下次启动按你的界面语言提示一次（新增的 `fail_alive` 已覆盖全部 8 种语言）。
-- 资源与细节：升级全程不出现任何控制台窗口；等待阶段约派生十个进程（原来八十）；`pending` / `ok` 落盘顺序
-  调整——等待期间再开一个实例会提示「正在升级」，新版起来后也不会误报「还在等退出」；顺手修正一个写错的
-  进程创建标志名（`CREATE_NEW_PROCESS_GROUP`）。
+- **脚本第一步就永久卡住**：脚本是用 `DETACHED_PROCESS`（没有控制台）启动的，而 **`find.exe` / `findstr.exe`
+  在这种 cmd 里会永久阻塞**（管道喂和 `< 文件` 喂两种写法都实测过）。所以老脚本那行 `tasklist … | find …`
+  **永远没有返回**：不写结果、不回滚、不自删，只留一个看不见的 `cmd.exe` 挂在那里。现在脚本里**一个管道、
+  一个 `find`、一个 `tasklist` 都没有**：主程序在 `app.exec()` 返回时留下退出记号，脚本只用 cmd 内置命令等这个
+  文件（顺利时**一个进程都不派生**，原来一次升级要点约 80 次 `tasklist`+`find`），等不到才 `taskkill` 救援一次。
+- **装在带中文的目录里根本换不了**：脚本按 UTF-8 存盘，但 `cmd` 是按**系统 OEM 代码页**解析 `.bat` 的，
+  `D:\新建文件夹\` 这类路径进到脚本里就是一串乱码——实测 `xcopy` 返回 4、`robocopy` 返回 16、`move` 直接卡死。
+  现在脚本尽量写成**纯 ASCII**（有 8.3 短名就用；注意数据卷默认关掉短名），否则**按系统 OEM 代码页存**
+  （实测中文目录 214/214 个文件正常搬运）；连 OEM 代码页都表示不了的字符会明确报错让你换纯英文路径，
+  而不是跑到一半静默失败。
+- **所有替换脚本以前共用同一个文件名**：万一重试时上一份还在跑，就会把**正在被执行到一半**的那份覆盖掉，
+  `cmd` 读着读着文件变了就直接退出——要是它刚把 `exe` 改名成 `.bak`，用户等于没有程序可用。现在脚本按进程号命名。
+- **缺料不再产生坏安装**：暂存的 `_internal` 或新 exe 在「准备好」与「真正执行」之间不见了（真实场景是杀毒把
+  新文件隔离了），老行为是**在旧文件已经被挪走之后**跳过继续；现在一律回滚，并给出 `fail_copy_internal` /
+  `fail_move_exe`。
+- **便携版不再复制 47 MB**：新文件改在程序旁边暂存，`_internal` 换成**同一卷上的两次目录改名**——瞬间完成、
+  少一个出错环节，而且「目录改不动」本身就是最可靠的活体探针（实测：目录里有文件被占用时改名必定失败，
+  加载中的 DLL 却挡不住），改不动就重试到有上限并完整回滚。
+- **llama.cpp 更新也有同一处卡死（顺手一起修）**：延迟替换用的脚本正是同一行 `tasklist … | find …`，结果被占用
+  而写成 `.new` 的文件**永远落不了地**，还留一个隐形进程。改成同样的无外部命令写法：等不到也一定有明确结果、
+  脚本自删、绝不留下半成品。
+- **每种结果都会说清楚**：等待中 / 没能正常退出 / 文件被占用 / 复制失败 / 已自动回滚 / 路径含系统读不懂的字符，
+  都写进标记文件，下次启动按你的界面语言提示一次。
+- 节奏调整：脚本先以 `launch=False` 生成，**只有真要退出时才点火**，等待预算从那一刻起算——你在确认框上多坐
+  一会儿也不会被强杀。`pending` / `ok` 落盘顺序调整——等待期间再开一个实例会提示「正在升级」，新版起来后也不会
+  误报「还在等退出」；顺手修正一个写错的进程创建标志名（`CREATE_NEW_PROCESS_GROUP`）。
+
+### 🧪 测试
+
+自升级套件现在共 **124 条检查**（本轮新增 44 条），另有全量测试矩阵与一次针对**真实发布包**的演练。最关键的一条
+是**按生产方式（不带控制台）真的把生成的脚本跑一遍**——老脚本正是卡在这里，而带控制台的跑法永远测不出来。
+新增检查还覆盖：缺料必须回滚且不留残余、目录被真句柄占住时干净失败且安装原样完好、中文目录整包替换成功、
+脚本文件名不得互相覆盖、以及「先后生成 / 退出时才点火」的节奏。
 
 ### 下载
 

@@ -3,32 +3,67 @@
 All notable changes to LLama 启动器 / LLama Launcher.
 ## [0.6.6] - 2026-11-29
 
-Self-update hotfix. Upgrading the launcher from inside it did nothing you could see: the app sank into the
-system tray and the replacement script waited for an exit that never came. **If you are on v0.6.5, please
-download this build and replace the file by hand — that build's own updater is the thing that is broken.**
+Self-update hotfix. Pressing "install" used to slide the app into the system tray, after which nothing
+happened. Working out why took three instrumented rehearsals of the real shipped package and turned up
+**four independent causes**, all inside the update path. **If you are on v0.6.5 — or you downloaded v0.6.6
+on 29 November before these assets were re-cut — download again and replace the files by hand: the broken
+component is the updater itself, so it cannot fix itself.**
 
 ### Fixes
 
-- **Self-update left the program running** — the update dialog ended with `QApplication.quit()`, which only
-  exits the innermost event loop, i.e. the dialog's own modal loop. The main window stayed alive, and its
-  close handler then hid it to the tray, so the process never ended and the replacement script could not
-  touch the exe. The dialog now uses the same `quit_app()` path as the tray/menu "Exit" (it sets the
-  quitting flag, which skips the tray branch), and it stops `llama-server` quietly first: that frees VRAM,
-  unlocks `llama-server.exe`, and avoids the modal "stop the service too?" question nobody is there to
-  answer during an update.
-- **The script polled for about 40 seconds and then forced ahead** — the wait loop ran `tasklist` once per
-  second, 40 times (≈80 spawned processes per upgrade), and when the budget ran out it still tried to move
-  the in-use exe, which could only end in a vague `fail_locked`: exactly the "a terminal opened and did
-  nothing" experience. It now polls at low frequency (8 × 2 s), then makes one rescue `taskkill` (config is
-  saved and the service stopped by then, so killing is safe), and if the process still lives it writes a new
-  `fail_alive` marker and stops **before touching a single file** — a half-replaced install is far worse
-  than no install at all. The reason surfaces on the next launch.
-- **Two races in the result marker** — `pending` is written before the wait, so a second instance started
-  during the wait is told an update is in progress; `ok` is written before relaunching, so the new instance
-  no longer briefly claims it is "still waiting to exit".
-- Resource and hygiene: the upgrade never shows a console window (`DETACHED_PROCESS`, every child call
-  redirected), the wait phase spawns about ten processes instead of eighty, and the misnamed
-  `CREATE_NEW_GROUP` flag is now `CREATE_NEW_PROCESS_GROUP`.
+- **The process never actually exited.** The update dialog finished with `QApplication.quit()`, which only
+  exits the innermost event loop — the dialog's own modal loop. The main window stayed alive and its close
+  handler then hid it to the tray, so the exe stayed locked and the replacement script could not start. The
+  dialog now leaves through the same `quit_app()` the tray/menu "Exit" uses (it sets the quitting flag,
+  which skips the tray branch), and stops `llama-server` quietly beforehand: that frees VRAM, unlocks
+  `llama-server.exe`, and avoids the modal "stop the service too?" prompt nobody is there to answer.
+- **The script blocked forever on its very first step — this is what "a terminal opened and did nothing"
+  actually was.** `find.exe` and `findstr.exe` block *permanently* in a `cmd` started without a console
+  (measured both ways: piped, and reading a file with `<`), and the script is launched with
+  `DETACHED_PROCESS`. So `tasklist … | find …` never returned: no result marker, no rollback, no
+  self-delete, just an invisible `cmd.exe` sitting there. The script now contains **no pipes, no `find`,
+  no `tasklist` at all**. The app writes an exit marker when `app.exec()` returns (`main.py`); the script
+  waits for that file with cmd built-ins only — zero spawned processes in the happy path — and escalates
+  once to `taskkill /pid <pid> /t /f` if the marker never appears.
+- **Any install path containing non-ASCII characters could not be updated at all.** The script was saved as
+  UTF-8, but `cmd` parses `.bat` files in the system **OEM codepage**, so every path under e.g.
+  `D:\新建文件夹\` arrived as mojibake: measured `xcopy` rc=4, `robocopy` rc=16, and `move` hanging
+  outright. This is not the edge case it sounds like: the portable build's own executable is called
+  `LLama启动器-win-x64-portable.exe`, and 8.3 short names are disabled by default on data volumes
+  (`fsutil behavior query disable8dot3` → `C:` enabled, `D:`/`H:` disabled), so **every portable install not
+  sitting on the system drive** goes through the codepage path. Scripts are now emitted in pure ASCII when
+  possible (8.3 short names) and otherwise encoded in the actual OEM codepage, verified to round-trip:
+  214/214 files copied through a Chinese path. A path that even the OEM codepage cannot represent is
+  refused with a clear message instead of failing silently mid-way.
+- **All update scripts shared a single filename.** Retrying an update therefore overwrote the script a
+  previous run was still executing; `cmd` abandons a batch file whose contents change under it, which could
+  happen right after it renamed `exe → .bak` — leaving the user with no program. Scripts are now named per
+  process id.
+- **The portable replacement no longer copies 47 MB.** New files are staged next to the program, so
+  `_internal` is swapped by two same-volume directory renames: instant, one fewer tool involved, and
+  "the directory cannot be renamed" doubles as the liveness probe (verified: an open handle inside makes the
+  rename fail, while a loaded DLL does not). Bounded retries, then a full rollback.
+- **Missing staged content no longer produces a broken install.** If the staged `_internal` or new exe
+  disappeared between preparation and execution (the realistic case being antivirus quarantining the new
+  file), the old script skipped ahead *after* the old files had already been moved away. It now always
+  rolls back and reports `fail_copy_internal` / `fail_move_exe`.
+- **The llama.cpp updater had the same blocking line** (`tasklist … | find …`) in its delayed-replacement
+  script, so files staged as `.new` were never applied and another invisible process was left behind.
+  Rewritten the same way: built-ins only, bounded wait, self-deleting, never half-applied.
+- Marker hygiene: `pending` is written before the wait and `ok` before relaunching, and the misnamed
+  `CREATE_NEW_GROUP` constant is now `CREATE_NEW_PROCESS_GROUP`.
+
+### Notes
+
+- Resource use: the wait phase spawns **zero** processes (it used to spawn roughly 80 `tasklist`+`find`
+  calls per upgrade), and no console window appears at any point.
+- Rhythm change: the script is prepared with `launch=False` and only started from `_quit_for_update()`, so
+  its waiting budget begins when the app is genuinely leaving — previously dawdling on the confirmation
+  dialog could have got the app force-killed.
+- Language tables: 1201 entries each across 7 locales (one new message about unrepresentable paths),
+  missing 0 / extra 0.
+- Tests: `_test_selfupdate.py` 124/124 (44 checks added in this round), plus the full suite matrix and a
+  rehearsal that runs the generated script the way production does — with no console.
 
 ## [0.6.5] - 2026-11-28
 

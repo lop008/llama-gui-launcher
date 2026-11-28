@@ -1193,6 +1193,7 @@ STRINGS = {
     "升级完成": "Mise à jour terminée",
     "升级脚本还在等程序退出": "Le script de mise à jour attend encore la fermeture de l'application",
     "程序没能正常退出，已放弃替换（原版本可以正常打开）；请先在托盘图标上右键退出，再重新升级": "L'application ne s'est pas fermée proprement, le remplacement a donc été annulé (votre version actuelle s'ouvre toujours normalement). Quittez via le clic droit sur l'icône de la zone de notification, puis relancez la mise à jour",
+    "安装路径里有当前系统读不懂的字符，请先把本程序移到纯英文路径（例如 D:\\llama.cpp\\launcher）再升级：{0}": "Le chemin d'installation contient des caractères que ce système ne peut pas lire. Déplacez l'application vers un chemin en lettres latines (par exemple D:\\llama.cpp\\launcher) puis relancez la mise à jour : {0}",
     "单文件版": "Version fichier unique",
     "单文件版只换一个 exe；便携目录版旁边还有 _internal 依赖目录，\n升级时会连依赖一起换，你自己的 config.json、日志、统计都不会动。": "La version fichier unique remplace un exe ; le dossier portable contient aussi le dossier de dépendances _internal,\nlui aussi remplacé — votre config.json, vos journaux et vos statistiques restent intacts.",
     "启动器升级结果：{0}（标记 {1}）": "Résultat de la mise à jour du lanceur : {0} (code {1})",
