@@ -257,7 +257,45 @@ class LauncherUpdateDialog(QDialog):
             self, t('准备重启'),
             t('新版本已准备就绪。点击「确定」后本程序会退出，替换文件并自动重启。\n'
               '替换过程若有任何一步失败，会自动恢复当前版本，不会让程序打不开。'))
+        self._quit_for_update()
+
+    def _main_window(self):
+        """本对话框是菜单里 exec() 出来的，往上找真正的主窗口。"""
+        try:
+            from ..main_window import MainWindow
+        except Exception:
+            return None
+        for w in QApplication.topLevelWidgets():
+            if isinstance(w, MainWindow):
+                return w
+        return None
+
+    def _quit_for_update(self):
+        """让**整个进程**真正退出，替换脚本才动得了文件。
+
+        v0.6.6 修的关键一处：这里原来只有 `QApplication.instance().quit()`，而本窗口是
+        用 `exec()` 打开的模态对话框 —— quit() 只退**最内层**那一圈事件循环，
+        主窗口和进程都还活着（关掉窗口又落进「最小化到托盘」分支）。于是脚本等不到
+        进程退出，用户看到的现象就是「程序缩进托盘，升级什么都没做」。
+        现在走主窗口的 `quit_app()`：它会把 `_quitting` 置位绕开托盘分支，再退事件循环。
+        """
+        mw = self._main_window()
+        if mw is not None:
+            # 先安静停掉 llama-server：腾显存、解锁 llama-server.exe，
+            # 同时避开主窗口 closeEvent 里「是否同时停止服务？」那个模态提问——
+            # 升级时没人会去点它，一卡就是几十秒。
+            try:
+                if getattr(mw, "server", None) is not None and mw.server.running:
+                    mw.server.stop()
+            except Exception:
+                pass
+            try:
+                mw.quit_app()
+                return
+            except Exception:
+                pass
         QApplication.instance().quit()
+        self.reject()
 
     def _on_download_err(self, msg):
         self.progress.setVisible(False)
