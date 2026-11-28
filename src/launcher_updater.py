@@ -624,13 +624,18 @@ def schedule_replace(new_exe, current_exe, pid=None, restart=True, internal_dir=
             f'if not exist "{new_exe}" (echo fail_move_exe> "{res}" & goto rollback)',
             f'move /y "{new_exe}" "{current_exe}" >nul',
             f'if errorlevel 1 (echo fail_move_exe> "{res}" & goto rollback)',
+            # 到这一步 exe 与 _internal **都已经是新的**，安装已经能用了：先把结论落盘、先把新实例拉起来，
+            # 再去做「删 .bak / 删 _internal.old / 删暂存目录」这些打扫动作。
+            # 顺序反过来就有风险：实测遇到过「文件全换好了，脚本却在打扫前被打断」——
+            # 那时标记还停在 pending，用户明明升级成功却被告知「正在升级」，而且新版根本没被拉起来。
+            # 现在最坏情况只是留几个待清理的旧文件（下次升级开头会清），安装本身与提示都是对的。
+            # 先写 ok 再 start：反过来的话新实例启动时可能读到 pending，白报一句「还在等程序退出」。
+            f'echo ok> "{res}"',
+            (f'start "" "{current_exe}"' if restart else "rem no restart"),
             f'if exist "{old_internal}" rd /s /q "{old_internal}"',
             f'del /f /q "{bak}" >nul 2>nul',
             ("rem keep stage (it is the program folder itself, never touch it)"
              if not clean_stage else f'if exist "{stage_root}" rd /s /q "{stage_root}"'),
-            # 先写 ok 再拉起来：反过来的话新实例启动时可能读到 pending，白报一句「还在升级」
-            f'echo ok> "{res}"',
-            (f'start "" "{current_exe}"' if restart else "rem no restart"),
             "goto end",
             ":rollback",
             f'if exist "{tgt_internal}" rd /s /q "{tgt_internal}"',
