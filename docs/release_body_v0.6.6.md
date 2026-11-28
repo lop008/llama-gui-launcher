@@ -40,8 +40,8 @@ A GUI launcher for llama.cpp local LLMs. Auto-scan models, visual parameter tuni
   *Marker-based reporting, translated into all 8 UI languages, shown once on the next launch.*
 - 🧹 **资源与细节 / Leaner and quieter** — 升级全程没有任何黑色控制台窗口；等待阶段**不派生任何进程**（只用 `if exist` 这类 cmd 内置命令，顺利时连 `ping` 都用不到），老版一次升级要点 80 次 `tasklist`+`find`；`pending` 提前到等待之前、`ok` 提前到拉起新版之前；脚本自己删自己。
   *No console window at any point, and the wait phase spawns **zero** processes (cmd built-ins only) instead of ~80 `tasklist`+`find` calls per upgrade.*
-- 🧪 **44 条新回归检查（自升级套件 124 条全过）/ 44 new regression checks, 124 in total** — 最关键的一条是**按生产方式（无控制台）真的把脚本跑一遍**：老版在这里第一步就永久卡死，而带控制台的跑法永远测不出来。另外还验了：缺料必须回滚不留半成品、目录被真句柄占住时程序原样完好、装在中文目录里整包替换成功、脚本名带进程号不互相覆盖、以及「`launch=False` 只生成 / 退出那一刻才点火」的节奏。
-  *The decisive one runs the script the way production does — without a console — which is exactly where the old script hung; a console-attached test could never have caught it.*
+- 🧪 **自升级套件 124 条回归检查全过（本轮新增 44 条）/ 124 self-update regression checks, all passing (44 added)** — 最关键的一条是**按生产方式（无控制台）真的把脚本跑一遍**：老版在这里第一步就永久卡死，而带控制台的跑法永远测不出来。另外还验了：缺料必须回滚不留半成品、目录被真句柄占住时程序原样完好、装在中文目录里整包替换成功、脚本名带进程号不互相覆盖、以及「`launch=False` 只生成 / 退出那一刻才点火」的节奏。另有一次**拿真正发布出去的便携包做的真实演练**：让旧进程就是不肯退，脚本自己救援 → `exe` 与 `_internal` 整包换掉 → 自动重启 → 写 `ok`，用户 `config.json` 逐字节没变。
+  *The decisive one runs the script the way production does — without a console — which is exactly where the old script hung; a console-attached test could never have caught it. There is also a rehearsal against the actual released portable package: the old process never exits, the script rescues it, swaps `exe` + `_internal`, relaunches, writes `ok` — and the user's `config.json` is byte-for-byte unchanged.*
 
 > 其余功能（合理性体检、MoE 卸载预设、字号缩放、更新页筛选等 v0.6.5 的东西）**一律没动**。
 > Everything else from v0.6.5 is untouched.
