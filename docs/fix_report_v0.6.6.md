@@ -147,7 +147,12 @@
   `stage_dir_for` / `launch_replace` / `fail_internal_locked` 命中，对话框含 `_quit_for_update` / `_main_window`；
   旧写法 `GEQ 40` / `CREATE_NEW_GROUP` / `tasklist /fi` / `chcp 65001` 已消失）→
   便携 zip 解压顶层无多余目录、**无 `logs` / `config.json` / `stats.json` 残留**。
-- 冒烟：便携版 x64 以 `language=en` 起 16 秒，窗口标题 `LLama 启动器 v0.6.6`；结束后临时 config 与日志已删。
+- 冒烟 + **握手实测**（`_live_handshake_v066b.py`，不入库）：拿**新打的便携版 exe** 以 `language=en` 真跑，
+  窗口标题 `LLama Launcher v0.6.6`；然后给它发一个正常关窗消息 `WM_CLOSE` →
+  **进程 0.2 秒散伙（rc=0，不是缩进托盘）**，并在临时目录留下 `llama_launcher_exited.mark`（内容就是它自己的 pid）。
+  这条决定下次升级走哪条路：**有记号 = 秒级放行、完全不碰 `taskkill`**；上面那次真实演练验的则是
+  「**没有记号也能救回来**」。两条路都有真跑过的证据。结束后临时 `config.json` / `stats.json` / `logs/` 已删，
+  压缩前 zip 里也确认过无残留。
 - 截图 2 张（棕色主题）：`main.png` 本机绝对路径已全部换成示例值（`D:\llama.cpp\...`），局域网地址为示例
   `192.168.1.100`；`selfupdate.png` 为自升级对话框，图中「当前版本 / 安装形态」是演示值、Release 数据取自真实 GitHub，
   已在 `docs/screenshots/README.txt` 与正文注明。
