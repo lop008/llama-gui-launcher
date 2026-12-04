@@ -28,7 +28,7 @@ with open(_vinfo, 'w', encoding='utf-8') as _f:
         [StringStruct(u'CompanyName', u'AI创客师'),
          StringStruct(u'FileDescription', u'LLama 万能启动器 - llama.cpp 本地大模型图形化启动器'),
          StringStruct(u'FileVersion', u'%(ver)s'),
-         StringStruct(u'InternalName', u'LLama启动器'),
+         StringStruct(u'InternalName', u'LLama-Launcher'),
          StringStruct(u'LegalCopyright', u'Copyright (c) 2026 AI创客师'),
          StringStruct(u'OriginalFilename', u'%(exe)s'),
          StringStruct(u'ProductName', u'LLama 万能启动器'),
@@ -37,7 +37,7 @@ with open(_vinfo, 'w', encoding='utf-8') as _f:
     VarFileInfo([VarStruct(u'Translation', [2052, 1200])])
   ]
 )
-""" % {'quad': _quad, 'ver': _ver, 'exe': 'LLama启动器-win-x64.exe'})
+""" % {'quad': _quad, 'ver': _ver, 'exe': 'LLama-Launcher.exe'})
 
 
 a = Analysis(
@@ -61,7 +61,7 @@ exe = EXE(
     a.binaries,
     a.datas,
     [],
-    name='LLama启动器-win-x64',
+    name='LLama-Launcher',
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,

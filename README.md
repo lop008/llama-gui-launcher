@@ -9,50 +9,34 @@
 A GUI launcher for llama.cpp local large language models. It turns the whole workflow — **pick a model → configure parameters → start the server in the background → monitor resources in real time → connect to Agent tools** — into a one-click experience. No more memorizing long command lines.
 
 **[中文文档 / Chinese](README.zh-CN.md)**
-> **Latest release: v0.6.7** — the window no longer stretches and bounces when you expand the collapsible parameter sections, and this release explains how to reach **llama.cpp v1.1.1 / Qwen4**, whose binaries no longer live under the stable tag. See [Release Notes](RELEASE_NOTES.md) and [CHANGELOG](CHANGELOG.md).
+> **Latest release: v0.6.8** — the executable is now always `LLama-Launcher.exe`, updates no longer auto-restart (which removes the PyInstaller "Security validation failure" dialog), and old builds are kept in a visible `backup\` folder. See [Release Notes](RELEASE_NOTES.md) and [CHANGELOG](CHANGELOG.md).
 
-## What's New in v0.6.7
+## What's New in v0.6.8
 
-### 🦙 llama.cpp v1.1.1 moved its binaries — and that is where Qwen4 lives
+### 🏷️ One fixed name, one predictable update
 
-On 4 December llama.cpp changed how it ships a stable release. The tag `v1.1.1` contains exactly one
-asset: a **7-byte `nightly-tag.txt`** whose entire content is `b12977`. All 38 platform packages — the
-Windows CUDA / Vulkan / CPU builds included — sit on that nightly release instead. **Qwen4-35B-A3B
-support arrives in that build**, so getting it means installing `b12977`, not `v1.1.1`.
+- **The program is always `LLama-Launcher.exe`** — x64 / arm64, single-file / portable. Release assets
+  keep the version and architecture in their *download* names, but every package is now a `.zip`, so
+  what lands on disk is stable and **desktop shortcuts stop breaking between releases**.
+- **The old name is migrated once.** Updating from `LLama启动器-win-x64.exe` or any older name moves the
+  previous files into `backup\<YYYYMMDD-HHMMSS>-v<old version>\` and puts the new build under the fixed
+  name. The app says a rename happened and offers a one-click "recreate desktop shortcut" button;
+  ordinary updates never show it. The newest two backups are kept, pruned on the next launch.
+- **No automatic restart after an update.** The replacement script swaps files, writes the result and
+  exits; the UI asks you to open the new build yourself. Auto-restart was what tripped PyInstaller's
+  parent-process executable validation in one-file builds, so removing it removes the
+  `Security validation failure: failed to obtain executable path for parent proces!` dialog at the
+  structural level. (The misspelt `proces` is PyInstaller's own string.)
+- **Downloads stay on the program's volume.** Packages are fetched beside the executable (falling back
+  to `%TEMP%` only if that folder is not writable), so portable updates remain same-volume directory
+  renames instead of a 47 MB cross-volume copy.
 
-In the launcher's **Update llama.cpp** tab this needs no workaround:
+### 🧩 Package selection follows the name, not the extension
 
-1. the `v1.1.1` row correctly reports *no prebuilt packages* — that is the new release scheme, not a bug;
-2. pick the **`b12977`** row for your backend and architecture (a CUDA machine picks `win-cuda-13.5-x64`
-   or `win-cuda-12.4-x64`, an ARM laptop picks `win-cuda-13.5-arm64` / `win-vulkan-arm64`);
-3. download, then **Install** — the target folder is backed up to `bak\<old-build>.zip` first, and models,
-   `config.json` and logs are never touched.
-
-This path was exercised end to end on 4 December through the app's own updater: `b12810 → b12977`
-(`version: 1.1.1-dev (build 12977, commit 1579b0254)`), 223.9 MB downloaded and installed, with
-`bak12810.zip` written beforehand.
-
-**Qwen4 speculative decoding** also works: external MTP heads for the Qwen4 graph
-(`general.architecture` = `qwen4exp-mtp`) are detected as draft heads by the same `*-mtp` rule, so they
-never show up in the main-model list and pair with `--spec-type draft-mtp` like any other MTP head.
-
-### 🖼️ The window stops stretching and shrinking
-
-Expanding **基本参数 / 高级参数 / 多显卡** used to pin the parameter panel's minimum height to its full
-content `sizeHint`. That raised the *window's* minimum too, so Qt was forced to grow the whole window;
-collapsing then resized it straight back down to exactly fit the content, and the bottom tab area bounced
-with it. Now:
-
-- the window **grows only by the actual deficit** — if the content already fits, nothing moves at all;
-- collapsing **never shrinks the window**; the space goes back to the tab area instead;
-- two floors hold the line: **660 px** for the window, **300 px** for the bottom tab area, so
-  运行日志 / 命令预览 / 模型下载 can no longer be squeezed out of view;
-- both floors follow the UI font scale (Ctrl+wheel), and growth is capped by the screen's available
-  height so the window cannot outgrow the desktop and lose its buttons.
-
-Verified with a scripted walk of all three sections (expand → collapse, twice): the height sequence never
-decreases, the tab area stays at or above its floor, and the grow path fires exactly when content stops
-fitting. The full 20-suite regression passed, including the layout and offscreen GUI suites.
+Both package types are `.zip` from this release on, so the old extension check could hand a portable
+install the single-file package. The `portable` substring now decides, and bare `.exe` assets from
+v0.6.7 and older are still recognised. Cleanup can no longer mask success either: the result marker is
+written as soon as the new files are in place, and backup pruning happens afterwards in Python.
 
 ## What Problem Does It Solve?
 
@@ -146,11 +130,16 @@ Download from the [Releases](https://github.com/lop008/llama-gui-launcher/releas
 
 | File | Description |
 |------|-------------|
-| `LLama-Launcher-v0.6.7-win-x64.exe` | **Single-file** build (x64, ~47 MB) — just double-click. First launch is slower (it unpacks to a temp dir, a few seconds); some antivirus may flag single-file executables — add an exception if needed. |
-| `LLama-Launcher-v0.6.7-win-x64-portable.zip` | **Portable** build (x64) — extract and run `LLama启动器-win-x64-portable.exe`; starts faster, no self-extraction. |
-| `LLama-Launcher-v0.6.7-win-arm64.exe` | **Single-file** build (ARM64) — for Snapdragon laptops / Windows on ARM. |
-| `LLama-Launcher-v0.6.7-win-arm64-portable.zip` | **Portable** build (ARM64) — extract and run. |
+| `LLama-Launcher-v0.6.8-win-x64.zip` | **Single-file** build (x64, ~47 MB) — extract and double-click `LLama-Launcher.exe`. First launch is slower (it unpacks to a temp dir, a few seconds); some antivirus may flag single-file executables — add an exception if needed. |
+| `LLama-Launcher-v0.6.8-win-x64-portable.zip` | **Portable** build (x64) — extract and run `LLama-Launcher.exe`; starts faster, no self-extraction. |
+| `LLama-Launcher-v0.6.8-win-arm64.zip` | **Single-file** build (ARM64) — for Snapdragon laptops / Windows on ARM; extract and run. |
+| `LLama-Launcher-v0.6.8-win-arm64-portable.zip` | **Portable** build (ARM64) — extract and run. |
 | `Arm64.bat` | **One-click launcher for ARM64** — put it next to the exe and double-click; it always picks the arm64 build even if an x64 exe sits in the same folder (`一键启动.bat` is the x64 counterpart and prefers x64). |
+
+> Updating **from v0.6.7 or older through the in-app updater** first lands as a portable folder under the
+> old file name: the old updater only knows extension-based package selection, and every package is a `.zip`
+> now. It is fully v0.6.8; the rename to `LLama-Launcher.exe` happens on the **next** update. To get the
+> fixed name immediately, download the zip above and replace the folder by hand.
 
 Put `llama-server.exe` and its DLLs in the same directory (or set the launcher path in the UI).
 
@@ -300,12 +289,12 @@ LLama启动器/
 
 ## Screenshots
 
-Two screenshots, one per main idea — the launcher itself and the self-update dialog this release is about:
+Two screenshots, one per main idea — the launcher itself and the update hand-off this release is about:
 
 | | |
 |---|---|
-| ![Main window](https://raw.githubusercontent.com/lop008/llama-gui-launcher/main/docs/screenshots/main.png) | ![Launcher self-update](https://raw.githubusercontent.com/lop008/llama-gui-launcher/main/docs/screenshots/selfupdate.png) |
-| Main window: model list, parameters, service status | About → **Check for launcher updates**: the badge names the exact package it will take for your install type (single-file vs portable folder), and since v0.6.6 this flow really exits, swaps and relaunches. *Demo shot from an older build's point of view — the release data is real, the local version label is a stand-in* |
+| ![Main window](https://raw.githubusercontent.com/lop008/llama-gui-launcher/main/docs/screenshots/main.png) | ![Update finished](https://raw.githubusercontent.com/lop008/llama-gui-launcher/main/docs/screenshots/update-done.png) |
+| Main window: model list, parameters, service status | After an update: the app **no longer restarts itself**. It says the program was renamed to `LLama-Launcher.exe`, asks you to open it, notes the old build is in `backup\`, and offers a one-time "recreate desktop shortcut" button. The text is the real `result_text("ok_renamed")` string |
 
 Older screens (`advanced.png`, `download.png`, `health.png`, `updater.png`, `agent.png`, `preview.png`, …) stay in `docs/screenshots/` as the archive referenced by earlier release notes.
 

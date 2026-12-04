@@ -4,16 +4,28 @@ cd /d "%~dp0"
 
 rem ==========================================================
 rem 1) Standalone build: run the exe sitting next to this file.
-rem    Wildcard patterns use ASCII, so Chinese build names such
-rem    as LLama(name)-win-x64.exe still match on a cp936 console.
-rem    x64 is tried first on purpose: v0.5.15 ships an arm64 build
-rem    too, and if both sit in one folder an x64 machine must not
-rem    pick the arm64 exe (alphabetically arm64 would come first).
-rem    Arm64.bat is the counterpart that prefers arm64.
+rem    v0.6.8+ ships one fixed name, LLama-Launcher.exe, so that
+rem    desktop shortcuts keep working across releases. Older build
+rem    names (LLama(name)-win-x64.exe) are still matched for one
+rem    major version. x64 is tried first on purpose: an arm64 build
+rem    may sit in the same folder and must not win by alphabetical
+rem    order. Arm64.bat is the counterpart that prefers arm64.
 rem ==========================================================
 setlocal enabledelayedexpansion
 set "APP_EXE="
-for %%F in ("%~dp0LLama*win-x64*.exe") do if not defined APP_EXE set "APP_EXE=%%~fF"
+rem 1) unified name (v0.6.8+): LLama-Launcher.exe, single-file build
+if exist "%~dp0LLama-Launcher.exe" set "APP_EXE=%~dp0LLama-Launcher.exe"
+rem 2) unified portable folder (v0.6.8+)
+if not defined APP_EXE if exist "%~dp0LLama-Launcher-portable\LLama-Launcher.exe" (
+    set "APP_EXE=%~dp0LLama-Launcher-portable\LLama-Launcher.exe"
+)
+rem 3) legacy x64 single-file exe (v0.6.7 and older; kept for one major version)
+if not defined APP_EXE for %%F in ("%~dp0LLama*win-x64*.exe") do if not defined APP_EXE set "APP_EXE=%%~fF"
+rem 4) legacy x64 portable folder, one level down
+if not defined APP_EXE for /D %%D in ("%~dp0*win-x64-portable*") do if not defined APP_EXE (
+    for %%F in ("%%~fD\LLama*.exe") do if not defined APP_EXE set "APP_EXE=%%~fF"
+)
+rem 5) anything else that looks like the launcher
 if not defined APP_EXE for %%F in ("%~dp0LLama*Launcher*.exe") do if not defined APP_EXE set "APP_EXE=%%~fF"
 if not defined APP_EXE for %%F in ("%~dp0LLama*.exe") do (
     set "N=%%~nxF"
@@ -49,7 +61,7 @@ if not defined PY if exist "%VENV_PY%" if exist "%~dp0requirements.txt" (
 
 if not defined PY (
     echo [ERROR] no standalone exe and no Python with PyQt6 was found.
-    echo   exe      : LLama*-win-x64*.exe / LLama*Launcher*.exe
+    echo   exe      : LLama-Launcher.exe ^(or an extracted LLama-Launcher-portable folder^)
     echo   venv     : %VENV_PYW%
     echo   portable : %PORTABLE_PYW%
     echo Either drop a standalone exe next to this file, or install deps:

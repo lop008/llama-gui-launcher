@@ -2,6 +2,54 @@
 
 All notable changes to LLama 启动器 / LLama Launcher.
 
+## [0.6.8] - 2026-12-05
+
+Self-update cleanup: one fixed executable name, downloads staged next to the program, a visible
+`backup\` history, and **no automatic restart after an update** — which removes the
+`Security validation failure: failed to obtain executable path for parent proces!` dialog at the
+structural level. No new features.
+
+### Highlights
+
+- **The executable is now always `LLama-Launcher.exe`** — x64 / arm64, single-file / portable.
+  Shortcuts no longer break when a release changes the build name. Release assets keep the version
+  and architecture in their **download** names (`LLama-Launcher-v0.6.8-win-x64-portable.zip`) but all
+  four packages are now `.zip`, so what lands on disk is always the same file name.
+- **The old name is migrated once, in place.** Updating from `LLama启动器-win-x64.exe` (or any older
+  name) renames the running build to `LLama-Launcher.exe` and moves the previous files into
+  `backup\<YYYYMMDD-HHMMSS>-v<old version>\`. The app tells you this was a rename and offers a
+  one-click "recreate desktop shortcut" button; it is not shown on ordinary updates.
+- **Updates no longer restart the app.** The replacement script swaps files, writes the result and
+  exits; the UI says the update is ready and asks you to open the new build yourself. The
+  auto-restart `start ""` path was exactly what tripped PyInstaller's parent-process executable
+  validation in one-file builds, so removing it removes the dialog. (The typo `proces` is upstream:
+  the string is inside PyInstaller's own bootloader, not in this project.)
+- **Downloads and staging stay on the program's volume.** The package is downloaded beside the
+  executable (falling back to `%TEMP%` only when that directory is not writable), and portable
+  replacement is still two same-volume directory renames — no 47 MB copy across volumes.
+
+### Upgrade note
+
+Updating **from v0.6.7 or older through the in-app updater** first lands as a portable folder under
+the old file name: the old updater selects packages by extension, and all four v0.6.8 packages are
+`.zip`, so it takes the portable one and keeps your current name. It is fully v0.6.8; the rename
+happens on the **next** update. To get `LLama-Launcher.exe` immediately, download the zip and replace
+the folder by hand.
+
+### Fixes
+
+- **`pick_asset` now identifies the package form by name, not extension.** Since single-file and
+  portable packages are both `.zip` from this release on, the old extension check could hand a
+  portable install the single-file package (dropping a stray 47 MB exe next to `_internal`).
+  Form is decided by the `portable` substring; releases up to v0.6.7 with a bare `.exe` still work.
+- **Backups are pruned on the next launch, not by the batch script.** Keeping the newest two
+  `backup\` entries is done in Python after the app starts, so a locked or partially deleted backup
+  can never turn a successful install into a reported failure. The script only creates the backup
+  directory and moves files into it.
+- **A failed cleanup no longer hides a successful update.** The result marker (`ok` / `ok_renamed`)
+  is written as soon as the new executable and `_internal` are in place; deleting the staging
+  directory happens afterwards.
+
 ## [0.6.7] - 2026-12-04
 
 Interface stability, plus the llama.cpp **v1.1.1 / Qwen4** story. llama.cpp switched to a new release

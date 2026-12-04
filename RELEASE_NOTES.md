@@ -1,6 +1,92 @@
 # LLama 启动器 发布说明 / Release Notes
 
-> 最新版本 / Latest release: **v0.6.7** · 发布日期 / Released: 2026-12-04
+> 最新版本 / Latest release: **v0.6.8** · 发布日期 / Released: 2026-12-05
+
+---
+
+# LLama 启动器 v0.6.8 发布说明 / Release Notes
+
+> 🏷️ **程序名固定成 `LLama-Launcher.exe`**：以后不管哪个版本、哪种架构，落地文件名都不再变，桌面快捷方式不会失效。
+> 🔁 **升级完不再自动重启**：脚本换完文件就退出，由你手动打开新版——那个时灵时不灵的
+> `Security validation failure … parent proces!` 弹窗从结构上被移除。
+> 📦 **旧版本自动收进 `backup\`**：带时间戳，只留最近两份，想回滚看得懂也找得到。
+
+## English
+
+### Highlights
+
+- **One fixed executable name: `LLama-Launcher.exe`.** Single-file and portable, x64 and arm64 all
+  land under the same name. Release assets still carry the version and architecture in their
+  **download** names, but every package is now a `.zip`, so the file on disk is stable and desktop
+  shortcuts survive upgrades.
+- **The old name is migrated once, visibly.** If you update from `LLama启动器-win-x64.exe` or any
+  older build, the previous files move to `backup\<date>-v<old version>\` and the new build takes the
+  fixed name. The app tells you a rename happened and offers a one-click "recreate desktop shortcut"
+  button; ordinary updates do not show it.
+- **No automatic restart after updating.** The replacement script swaps files, writes `ok` /
+  `ok_renamed`, and exits. The UI then asks you to open the new build yourself. Auto-restarting was
+  what tripped PyInstaller's parent-process validation in one-file builds; removing it removes the
+  dialog for good. The misspelt `proces` in that message is PyInstaller's own string, not ours.
+- **Downloads and staging stay beside the program.** The package is fetched into the program's
+  folder (falling back to `%TEMP%` only if that folder is not writable). Portable updates remain two
+  same-volume directory renames — no 47 MB cross-volume copy.
+
+### Fixes
+
+- **Package form is chosen by name, not extension.** Both package types are `.zip` now; the old
+  extension check could give a portable install the single-file package. The `portable` substring
+  decides, and bare `.exe` assets from v0.6.7 and older are still recognised.
+- **Backup pruning happens on the next launch.** Keeping the newest two `backup\` entries is done in
+  Python after startup, so a locked backup can never make a successful update look failed. The batch
+  script only creates the folder and moves files into it.
+- **Cleanup can no longer mask success.** The result marker is written as soon as the new executable
+  and `_internal` are in place; removing the staging directory happens afterwards.
+
+## 中文
+
+### 重点
+
+- **程序名永久固定为 `LLama-Launcher.exe`。** 单文件 / 便携、x64 / arm64 全都落到同一个名字。
+  发布资产的**下载名**仍然带版本和架构，但四个包现在都是 `.zip`，解压后文件名固定，桌面快捷方式
+  不会因为换版本而失效。
+- **旧名字只迁移一次，并且明确告诉你。** 从 `LLama启动器-win-x64.exe` 或更早的名字升级时，旧文件
+  会被收进 `backup\<日期>-v<旧版本>\`，新版改用固定名。界面会说明「这次是换名」，并给一个「重建桌面
+  快捷方式」按钮；普通升级不显示这个按钮。
+- **升级完不再自动重启。** 替换脚本换完文件、写好 `ok` / `ok_renamed` 就退出，界面提示你手动打开新版。
+  自动重启正是单文件版触发 PyInstaller 父进程校验的原因，去掉它就从结构上消灭了那个弹窗。弹窗里的
+  `proces` 少一个 s 是 PyInstaller 自己的拼写，不是本项目的文案。
+- **下载与暂存都留在程序旁边。** 安装包下到程序所在目录（写不进去才退回 `%TEMP%`）；便携版替换仍然是
+  同卷两次目录改名，不再跨卷复制 47 MB。
+
+### 修复
+
+- **按名字判断包形态，不再看扩展名。** 两类包现在都是 `.zip`，旧的扩展名判断可能把单文件包塞给便携版
+  用户。现在由名字里的 `portable` 分流，v0.6.7 及更早的裸 `.exe` 资产也仍然识别。
+- **备份清理放到下次启动。** 「只留最近两份」由 Python 在启动后做，备份被占用也绝不会把一次成功的安装
+  误报成失败；脚本只负责建目录、把旧文件挪进去。
+- **收尾失败不再掩盖成功。** 新 exe 与 `_internal` 一到位就先写结果标记，删暂存目录排在后面。
+
+### 升级说明 / Upgrading
+
+- 从 v0.6.7 及更早版本：正常点「检查更新」即可。升级完成后**请手动打开** `LLama-Launcher.exe`；
+  原来的 `LLama启动器-…` 名字会消失，旧文件在 `backup\` 里。
+- **从 ≤v0.6.7 的应用内更新会先得到「便携目录 + 旧文件名」**：旧版更新器只会按扩展名挑包，而本版
+  四个包都是 `.zip`，它会拿便携包并沿用你原来的文件名。功能已经是 v0.6.8，**下一次更新**才会自动
+  完成改名迁移。想立刻用上固定名，就手动下载本页的 zip、解压替换。
+- 桌面快捷方式如果指向旧名字，会随换名失效——这是**唯一一次**需要重建，界面会直接给你按钮。
+- `config.json` / `logs\` / `stats.json` 位置与格式不变。
+
+### 下载 / Downloads
+
+| 资产 | 说明 |
+|------|------|
+| `LLama-Launcher-v0.6.8-win-x64.zip` | 单文件版（x64），解压得到 `LLama-Launcher.exe`，双击即用 |
+| `LLama-Launcher-v0.6.8-win-x64-portable.zip` | 便携版（x64），解压即用（`LLama-Launcher.exe` + `_internal\`） |
+| `LLama-Launcher-v0.6.8-win-arm64.zip` | 单文件版（ARM64，骁龙本 / Windows on ARM），解压后双击 |
+| `LLama-Launcher-v0.6.8-win-arm64-portable.zip` | 便携版（ARM64），解压即用 |
+| `Arm64.bat` | ARM64 一键启动脚本，与 exe 同目录双击即可（优先 arm64，兼容新旧文件名） |
+
+> 单文件版从这一版起改为 `.zip` 下发（为了让落地文件名固定），下载后需要解压一次再双击。
 
 ---
 
