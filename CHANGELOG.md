@@ -1,6 +1,35 @@
 # Changelog
 
 All notable changes to LLama 启动器 / LLama Launcher.
+
+## [0.6.7] - 2026-12-04
+
+Interface stability, plus the llama.cpp **v1.1.1 / Qwen4** story. llama.cpp switched to a new release
+scheme on 4 Dec: the stable tag (`v1.1.1`) ships **no binaries at all** — only a 7-byte `nightly-tag.txt`
+pointing at the nightly that carries them (`b12977`, 38 packages). Qwen4-35B-A3B support lands in that
+build, so this section documents how to reach it from the launcher.
+
+### Highlights
+
+- **llama.cpp 1.1.1 = nightly b12977** — install it from the built-in "Update llama.cpp" tab by picking
+  the `b12977` row, not the `v1.1.1` row (the latter correctly reports *no prebuilt packages*). Verified
+  end to end through the app's own updater on 4 Dec: `b12810 → b12977` (`1.1.1-dev`, commit `1579b0254`),
+  automatic backup `bak\b12810.zip`, models and config untouched.
+- **Qwen4 speculative decoding** — external MTP heads for the Qwen4 graph (`general.architecture`
+  `qwen4exp-mtp`) are recognised as draft heads, so they are never offered as `-m` and pair with
+  `--spec-type draft-mtp` like any other `*-mtp` head (`_is_draft_arch` matches the `*-mtp` suffix).
+
+### Fixes
+
+- **Collapsible sections no longer stretch and shrink the window.** Expanding 基本参数 / 高级参数 /
+  多显卡 used to pin the parameter panel's minimum height to the full content `sizeHint`, which raised the
+  window's own minimum and forced Qt to grow it; collapsing then resized the window down to exactly fit,
+  so the whole layout bounced. The window now only **grows by the deficit when content genuinely does not
+  fit and never shrinks on collapse**, with two floors: `MIN_WINDOW_H` (660) for the window and
+  `MIN_TABS_H` (300) for the bottom tab area, so the log/preview panel can no longer be squeezed out.
+  Both floors follow the UI font scale; growth is capped by the screen's available height so the window
+  cannot outgrow the desktop.
+
 ## [0.6.6] - 2026-11-29
 
 Self-update hotfix. Pressing "install" used to slide the app into the system tray, after which nothing

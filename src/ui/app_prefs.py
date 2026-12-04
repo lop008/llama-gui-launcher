@@ -12,6 +12,7 @@ from ..presets import PRESETS, SAMPLING_PRESETS
 from ..stats_dialog import StatsDialog
 from ..themes import THEMES, build_qss, font_scale, set_font_scale, step_font_scale
 from ..usage_stats import StatsStore, parse_log_line
+from .widgets import MIN_TABS_H, MIN_WINDOW_H, ui_min
 
 
 CREATE_NO_WINDOW = 0x08000000
@@ -122,6 +123,10 @@ class AppPrefsMixin:
         tab = getattr(self, "updater_tab", None)
         if tab is not None:
             tab.table.verticalHeader().setDefaultSectionSize(max(24, int(round(40 * scale))))
+        # 两条最小高度也是按像素写死的，字号放大后不跟着走的话，展开的内容会被卡住
+        if hasattr(self, "tabs"):
+            self.tabs.setMinimumHeight(ui_min(MIN_TABS_H))
+        self.setMinimumHeight(ui_min(MIN_WINDOW_H))
 
     def _zoom_font(self, direction):
         target = step_font_scale(None, 1 if direction > 0 else -1)
@@ -237,6 +242,7 @@ class AppPrefsMixin:
         QTimer.singleShot(30, lambda: self._apply_reflow(checked))
 
     def _apply_reflow(self, checked=None):
+        """折叠/展开后的自适应：只补差，永不缩小（checked 仅为兼容 toggled 信号，不再分流）。"""
         if not hasattr(self, "params_panel"):
             return
         if getattr(self, "_closing", False):
@@ -244,20 +250,25 @@ class AppPrefsMixin:
         QApplication.processEvents()  # 让可见性变化先完成布局
         self.updateGeometry()
         self.params_panel.layout().activate()
-        self.params_panel.setMinimumHeight(0)
-        ph = self.params_panel.sizeHint().height()
-        self.params_panel.setMinimumHeight(ph)
         lm = self.centralWidget().layout().contentsMargins()
-        needed = (ph + self.tabs.minimumHeight()
-                  + self.menuBar().height() + self.statusBar().height()
+        chrome = (self.menuBar().height() + self.statusBar().height()
                   + lm.top() + lm.bottom() + 4)
-        self.setMinimumSize(0, 0)  # 允许收缩（清除陈旧最小尺寸）
-        if checked:
-            self.resize(self.width(), max(self.height(), needed))
-        else:
-            self.resize(self.width(), needed)
-        QApplication.processEvents()
-        self.setMinimumSize(self.minimumSizeHint())  # 恢复为内容实际最小尺寸
+        tabs_min = self.tabs.minimumHeight()
+        want = self.params_panel.sizeHint().height()
+        # 想完全展开需要多高；再拿屏幕可用高度兜住，否则窗口会长到标题栏跑出屏幕
+        need = min(want + tabs_min + chrome, self._screen_height())
+        if self.height() < need:
+            self.resize(self.width(), need)   # 高度够用就一点不动；不够才补差（只增不减）
+        # 关键：参数区最小高度只钉到「现在真能占到的那一截」，不能钉整块 sizeHint。
+        # 钉成 sizeHint 会把整个窗口的最小尺寸一起顶上去 —— 表现就是点一下「高级参数」
+        # 窗口被迫拉长、再点一下又缩回去，功能区跟着一起抖。
+        room = max(0, self.height() - chrome - tabs_min)
+        self.params_panel.setMinimumHeight(min(want, room))
+
+    def _screen_height(self):
+        """屏幕可用高度（已扣任务栏），再留 40 像素余量，避免窗口长到看不见按钮。"""
+        scr = self.screen() or QApplication.primaryScreen()
+        return (scr.availableGeometry().height() - 40) if scr is not None else 1080
     # ---------------------------------------------------------- 日志落盘
 
     def _status_tip(self, text, ms=4000, hold=False):

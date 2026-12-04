@@ -8,6 +8,18 @@ from PyQt6.QtWidgets import (
     QListWidgetItem, QPushButton, QSizePolicy, QToolButton, QVBoxLayout, QWidget,
 )
 from ..i18n import t
+from ..themes import font_scale
+
+# 界面高度的两条底线（按 100% 字号取值，字号缩放时走 ui_min 换算）：
+#   MIN_WINDOW_H 整窗最小高度——三个弹性区（基本参数/高级参数/多显卡）怎么点都不许把窗口缩到它以下
+#   MIN_TABS_H    底部功能区（运行日志/命令预览/模型下载…）至少留出的高度，不许被参数区挤没
+MIN_WINDOW_H = 660
+MIN_TABS_H = 300
+
+
+def ui_min(px):
+    """把按像素写死的最小高度换成当前字号下的值（缩小字号不放行，只随行放大）。"""
+    return int(round(px * max(1.0, font_scale())))
 
 
 class _ReorderList(QListWidget):
