@@ -2,6 +2,7 @@
 """菜单栏与帮助：更新入口、关于、文档链接、llama 版本复检。"""
 
 import os
+import sys
 import webbrowser
 
 from PyQt6.QtGui import QAction, QActionGroup
@@ -183,7 +184,35 @@ class MenuAboutMixin:
             code = launcher_updater.read_last_result()
         except Exception:
             return
-        if not code or code == launcher_updater.RESULT_OK:
+        if not code:
+            return
+        ok = code in (launcher_updater.RESULT_OK, launcher_updater.RESULT_RENAMED)
+        # 成功的这一次顺手把 backup 削到最近 2 份：打扫放在 Python 侧做，
+        # 既不占用替换脚本（脚本里排序就得解析 dir 输出），也不会因为打扫失败把
+        # 一次已经成功的升级报成失败
+        if ok:
+            try:
+                gone = launcher_updater.prune_backups(os.path.dirname(
+                    os.path.abspath(sys.executable)))
+                if gone:
+                    self._log_file(t('已清理旧备份：{0}').format("、".join(gone)))
+            except Exception:
+                pass
+        if code == launcher_updater.RESULT_RENAMED:
+            # 换名迁移只有一次：告诉用户新名字 + 旧版本在哪 + 顺手把快捷方式接上
+            msg = launcher_updater.result_text(code)
+            try:
+                self._log_file(t('启动器升级结果：{0}（标记 {1}）').format(msg, code))
+                self._ask_rebuild_shortcut(msg)
+            except Exception:
+                pass
+            return
+        if code == launcher_updater.RESULT_OK:
+            try:
+                self._status_tip(t('启动器升级完成，当前已是新版本'), 12000)
+                self._log_file(t('启动器升级结果：成功'))
+            except Exception:
+                pass
             return
         msg = launcher_updater.result_text(code)
         try:
@@ -191,6 +220,23 @@ class MenuAboutMixin:
             self._log_file(t('启动器升级结果：{0}（标记 {1}）').format(msg, code))
         except Exception:
             pass
+
+    def _ask_rebuild_shortcut(self, msg):
+        """换名迁移后问一句要不要直接重建桌面快捷方式（**只在这一次**出现）。"""
+        from .. import launcher_updater
+        box = QMessageBox(self)
+        box.setWindowTitle(t('升级完成'))
+        box.setText(msg)
+        btn_yes = box.addButton(t('创建桌面快捷方式'), QMessageBox.ButtonRole.AcceptRole)
+        box.addButton(t('稍后自己弄'), QMessageBox.ButtonRole.RejectRole)
+        box.exec()
+        if box.clickedButton() is not btn_yes:
+            return
+        try:
+            lnk = launcher_updater.create_desktop_shortcut(sys.executable)
+            self._status_tip(t('快捷方式已创建：{0}').format(lnk), 10000)
+        except Exception as e:
+            self._status_tip(t('创建快捷方式失败：{0}').format(e), 12000)
 
     def _apply_launcher_update_hint(self, tag):
         base = t('LLama 启动器 v{0}').format(__version__)

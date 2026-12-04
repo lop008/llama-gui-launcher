@@ -9,44 +9,31 @@
 **[English / English](README.md)**
 
 基于 llama.cpp 的本地大模型图形化启动器。让「选模型 → 配参数 → 后台启动 → 实时监控 → 连接 Agent 工具」整条链路一键搞定，不再需要手敲命令行。
-> **最新版本：v0.6.7** —— 点开「高级参数 / 多显卡」时窗口不再被拉伸、折叠时也不再被拉回；同时说明 **llama.cpp v1.1.1 / Qwen4**
-> 现在要怎么装——它的二进制已经不在稳定版标签下了。见 [发布说明](RELEASE_NOTES.md) 与 [更新日志](CHANGELOG.md)。
+> **最新版本：v0.6.8** —— 程序名固定成 `LLama-Launcher.exe`，升级完不再自动重启（那个 PyInstaller
+> 的「Security validation failure」弹窗从结构上消失），旧版本收进看得见的 `backup\` 目录。
+> 见 [发布说明](RELEASE_NOTES.md) 与 [更新日志](CHANGELOG.md)。
 
-## 最新版本 v0.6.7 更新
+## 最新版本 v0.6.8 更新
 
-### 🦙 llama.cpp v1.1.1 把二进制搬走了，而 Qwen4 就在那里
+### 🏷️ 一个固定名字，一条可预期的升级路径
 
-12 月 4 日 llama.cpp 改了稳定版的发版方式：`v1.1.1` 标签里**只有一个 7 字节的 `nightly-tag.txt`**，
-内容就是 `b12977`；38 个平台包（含 Windows 的 CUDA / Vulkan / CPU）全在那个 nightly 上。
-**Qwen4-35B-A3B 的支持正是这个构建带进来的**，所以要拿到 Qwen4，装的是 `b12977`，不是 `v1.1.1`。
+- **程序永远叫 `LLama-Launcher.exe`**——x64 / arm64、单文件 / 便携都一样。发布资产的**下载名**仍带
+  版本和架构，但四个包现在都是 `.zip`，解压后文件名固定，**桌面快捷方式不会随版本失效**。
+- **旧名字只迁移一次。** 从 `LLama启动器-win-x64.exe` 或更早的名字升级时，旧文件会被收进
+  `backup\<日期>-v<旧版本>\`，新版改用固定名。界面会说明「这次是换名」，并给一个「重建桌面快捷方式」
+  按钮；普通升级不显示。备份只留最近两份，由下次启动时的 Python 清理。
+- **升级完不再自动重启。** 替换脚本换完文件、写好结果就退出，界面提示你手动打开新版。自动重启正是
+  单文件版触发 PyInstaller 父进程可执行文件校验的原因，去掉它就从结构上消灭了
+  `Security validation failure: failed to obtain executable path for parent proces!` 弹窗。
+  （`proces` 少一个 s 是 PyInstaller 自己的拼写。）
+- **下载与暂存都留在程序所在盘。** 安装包下到程序旁边（写不进去才退回 `%TEMP%`），便携版替换仍然是
+  同卷两次目录改名，不再跨卷复制 47 MB。
 
-在「更新 llama.cpp」页里不需要任何变通：
+### 🧩 按名字挑包，不再看扩展名
 
-1. `v1.1.1` 那一行显示「无预编译包」是**正确的**，这是新的发版方式，不是坏了；
-2. 选 **`b12977`** 里对应你后端与架构的那一行（N 卡选 `win-cuda-13.5-x64` 或 `win-cuda-12.4-x64`，
-   骁龙本选 `win-cuda-13.5-arm64` / `win-vulkan-arm64`）；
-3. 下载后点**安装**——目标目录会先自动备份成 `bak\<旧版本号>.zip`，模型、`config.json`、日志一律不动。
-
-这条链路 12 月 4 日已用**程序自带的更新器**完整跑通一次：`b12810 → b12977`
-（`version: 1.1.1-dev (build 12977, commit 1579b0254)`），223.9 MB 下载并安装完成，
-事前生成备份 `bak12810.zip`。
-
-**Qwen4 的投机解码**同样可用：Qwen4 图的外挂 MTP 头（`general.architecture` = `qwen4exp-mtp`）会被
-同一条 `*-mtp` 规则识别成草稿头，因此不会混进主模型列表，配合 `--spec-type draft-mtp` 正常使用。
-
-### 🖼️ 窗口不再被来回拉伸
-
-以前展开**基本参数 / 高级参数 / 多显卡**时，参数区的最小高度会被钉成整块内容的 `sizeHint`。这等于把
-**窗口自身**的最小尺寸也顶了上去，Qt 只好把整个窗口拉长；而折叠时又直接缩回「刚好包住内容」的高度，
-底部功能区跟着一起抖。现在：
-
-- **只在真装不下时补差**——当前高度够用就一点都不动；
-- **折叠永不缩小窗口**，省出来的空间交还给功能区；
-- 两条底线兜住：**整窗 660 px**、**底部功能区 300 px**，运行日志 / 命令预览 / 模型下载不会再被挤到看不见；
-- 两条线都跟界面字号缩放（Ctrl+滚轮），长高时以屏幕可用高度封顶，不会长到标题栏跑出屏幕、按钮点不到。
-
-已用脚本把三个弹性区连点两轮（展开 → 折叠）验证：高度序列全程不下降、功能区始终不低于底线、
-而「内容装不下」那一档确实会补差长大。20 个测试套件全部通过，含布局与离屏 GUI 两套。
+两类包现在都是 `.zip`，旧的扩展名判断可能把单文件包塞给便携版用户。现在由名字里的 `portable`
+分流，v0.6.7 及更早的裸 `.exe` 资产也仍然识别。收尾也不会再掩盖成功：新文件一到位就先写结果标记，
+备份清理排在后面。
 
 ## 一、这个项目解决什么问题？
 
@@ -141,11 +128,15 @@ python main.py
 
 | 文件 | 说明 |
 |------|------|
-| `LLama-Launcher-v0.6.7-win-x64.exe` | **单文件版**（x64，约 47 MB），双击即运行。首次启动较慢（需解压到临时目录，约几秒）；个别杀毒软件可能误报，加入白名单即可。 |
-| `LLama-Launcher-v0.6.7-win-x64-portable.zip` | **便携版**（x64），解压后运行 `LLama启动器-win-x64-portable.exe`，启动更快、无需自解压。 |
-| `LLama-Launcher-v0.6.7-win-arm64.exe` | **单文件版**（ARM64），适用于骁龙笔记本 / Windows on ARM 设备。 |
-| `LLama-Launcher-v0.6.7-win-arm64-portable.zip` | **便携版**（ARM64），解压即用。 |
+| `LLama-Launcher-v0.6.8-win-x64.zip` | **单文件版**（x64，约 47 MB），解压后双击 `LLama-Launcher.exe`。首次启动较慢（需解压到临时目录，约几秒）；个别杀毒软件可能误报，加入白名单即可。 |
+| `LLama-Launcher-v0.6.8-win-x64-portable.zip` | **便携版**（x64），解压后运行 `LLama-Launcher.exe`，启动更快、无需自解压。 |
+| `LLama-Launcher-v0.6.8-win-arm64.zip` | **单文件版**（ARM64），适用于骁龙笔记本 / Windows on ARM 设备；解压后双击。 |
+| `LLama-Launcher-v0.6.8-win-arm64-portable.zip` | **便携版**（ARM64），解压即用。 |
 | `Arm64.bat` | **ARM64 一键启动脚本**：与 exe 放同一目录后双击，永远优先挑 arm64 包（同目录混放了 x64 也不会拿错；仓库自带的 `一键启动.bat` 对应 x64，优先 x64）。 |
+
+> **从 v0.6.7 及更早版本走应用内更新**，第一次会先得到「便携目录 + 旧文件名」：旧版更新器只按扩展名
+> 挑包，而本版四个包都是 `.zip`，它会拿便携包并沿用原来的文件名。功能已经是 v0.6.8，**下一次更新**
+> 才会自动改名。想立刻用固定名，就手动下载上面的 zip、解压替换。
 
 将 `llama-server.exe` 及配套 DLL 放到同一目录（或在界面中指定启动器路径）。
 
@@ -295,12 +286,12 @@ LLama启动器/
 
 ## 界面截图
 
-只放两张：一张看主界面，一张看本版主打的「启动器自升级」。
+只放两张：一张看主界面，一张看本版主打的「升级完成 / 换名迁移」。
 
 | | |
 |---|---|
-| ![主界面](https://raw.githubusercontent.com/lop008/llama-gui-launcher/main/docs/screenshots/main.png) | ![启动器自升级](https://raw.githubusercontent.com/lop008/llama-gui-launcher/main/docs/screenshots/selfupdate.png) |
-| 主界面：模型列表 / 参数 / 服务状态 | 关于 → **检查启动器更新…**：右上角徽章直接写明会给你的安装形态拿哪个包（单文件 / 便携目录）；v0.6.6 起这一步真的会退出、替换并重启。（图为旧版用户视角的演示：Release 数据真实，本机版本号与安装形态是示意值） |
+| ![主界面](https://raw.githubusercontent.com/lop008/llama-gui-launcher/main/docs/screenshots/main.png) | ![升级完成](https://raw.githubusercontent.com/lop008/llama-gui-launcher/main/docs/screenshots/update-done.png) |
+| 主界面：模型列表 / 参数 / 服务状态 | 升级完成后**不再自动重启**：提示程序已改名为 `LLama-Launcher.exe`、请手动打开、旧版本在 `backup\` 里，并给一次「创建桌面快捷方式」按钮。图中就是程序真实的 `result_text("ok_renamed")` 文案 |
 
 其余界面图（`advanced.png`、`download.png`、`health.png`、`updater.png`、`agent.png`、`preview.png` 等）仍留在 `docs/screenshots/`，供历史版本发布说明引用。
 

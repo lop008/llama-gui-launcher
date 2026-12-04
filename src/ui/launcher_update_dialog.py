@@ -208,8 +208,16 @@ class LauncherUpdateDialog(QDialog):
                          '清理后重试。').format(need / 1024 ** 3, avail), retry=True)
             return
         tag = str(self._release.get("tag") or "latest").replace("/", "_")
-        dest = os.path.join(tempfile.gettempdir(), f"LLama-Launcher-{tag}-new"
-                            + (".zip" if name.lower().endswith(".zip") else ".exe"))
+        # v0.6.8：包下到**程序同级**的暂存目录（旁边写不了才退回 TEMP）。
+        # 同一个盘意味着替换只剩目录/文件改名，一次 copy 都没有，也不再受
+        # 「C 盘满 / 清理软件删包 / 杀软实时扫 temp」这三类故障牵连。
+        try:
+            stage_root = up.stage_dir_for(sys.executable)
+        except Exception:
+            stage_root = tempfile.gettempdir()
+        dest = os.path.join(stage_root, f"LLama-Launcher-{tag}-new.zip"
+                            if name.lower().endswith(".zip") else
+                            f"LLama-Launcher-{tag}-new.exe")
         self.progress.setVisible(True)
         self.progress.setValue(0)
         self.btn_install.setEnabled(False)
@@ -241,26 +249,39 @@ class LauncherUpdateDialog(QDialog):
             return
         internal_dir = None
         try:
+            want_internal = up.install_kind() == "portable"
             if path.lower().endswith(".zip"):
-                # 便携版：先在**程序自己旁边**解压备齐。同一个盘意味着替换只是目录改名：
-                # 不复制 47MB、不受 bat 代码页影响，也不碰 xcopy
-                stage = up.stage_dir_for(sys.executable)
-                got = up.extract_package(path, stage)
+                # 先在**程序自己旁边**解压备齐。同一个盘意味着替换只是目录改名：
+                # 不复制 47MB、不受 bat 代码页影响，也不碰 xcopy。
+                # 解压到暂存目录下的 new\：下载包本身就在暂存目录里，若解到同一层，
+                # extract_package 开头的 rmtree 会把它正在读的 zip 一起删掉。
+                stage_root = up.stage_dir_for(sys.executable)
+                got = up.extract_package(path, os.path.join(stage_root, "new"),
+                                         want_internal=want_internal)
                 new_exe, internal_dir = got["exe"], got["internal"]
             else:
-                new_exe = path
+                new_exe = path        # 旧 release 的裸 exe 资产（v0.6.7 及以前）
             # 只生成脚本、先不点火：等待预算要从「真的要退出」那一刻起算。否则用户在下面
             # 这个提示框上多坐一分钟，脚本会把他当成卡死而强杀进程
             self._update_bat = up.schedule_replace(
-                new_exe, sys.executable, pid=os.getpid(), restart=True,
+                new_exe, sys.executable, pid=os.getpid(),
                 internal_dir=internal_dir, launch=False)
+            # 脚本只用 new\ 里的内容，zip 已经没用了。留在程序旁边会白占 46MB
+            # （以前下到 TEMP 由系统清）。删不掉也无妨，不影响替换。
+            if path.lower().endswith(".zip"):
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
         except Exception as e:
             self._fail(str(e))
             return
         QMessageBox.information(
-            self, t('准备重启'),
-            t('新版本已准备就绪。点击「确定」后本程序会退出，替换文件并自动重启。\n'
-              '替换过程若有任何一步失败，会自动恢复当前版本，不会让程序打不开。'))
+            self, t('准备升级'),
+            t('新版本已准备就绪。点击「确定」后本程序会退出并替换文件，'
+              '替换完成后请手动打开新版本。\n'
+              '替换过程若有任何一步失败，会自动恢复当前版本，不会让程序打不开；'
+              '旧版本也会留在 backup 目录里。'))
         self._quit_for_update()
 
     def _main_window(self):

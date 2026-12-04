@@ -19,6 +19,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 
 import requests
@@ -35,14 +36,27 @@ CREATE_NO_WINDOW = 0x08000000
 
 #: 替换脚本写回的标记码（ASCII，避免 bat 写中文时的编码坑），界面按 key 翻译
 RESULT_OK = "ok"
-RESULT_CODES = ("ok", "fail_locked", "fail_internal_locked", "fail_copy_internal",
+#: v0.6.8：升级后**不再自动重启**（单文件版是双进程，脚本 start 起来的新实例会被
+#: PyInstaller bootloader 的「父进程可执行文件校验」拦下，弹
+#: "Security validation failure: failed to obtain executable path for parent process"，
+#: 时灵时不灵。换完文件只写结论，让用户自己打开，从触发路径上消灭这个问题。）
+RESULT_RENAMED = "ok_renamed"
+RESULT_CODES = ("ok", "ok_renamed", "fail_locked", "fail_internal_locked", "fail_copy_internal",
                 "fail_move_exe", "fail_rollback", "fail_alive", "pending")
+
+#: 落地文件名从此固定：用户建好的快捷方式不会再因为换版本 / 换架构而失效
+EXE_NAME = "LLama-Launcher.exe"
+#: 旧版本收纳目录（相对程序目录），只保留最近 BACKUP_KEEP 份
+BACKUP_DIR_NAME = "backup"
+BACKUP_KEEP = 2
 
 
 def result_text(code):
     """把替换脚本写的 ASCII 标记翻成当前语言的说明（惰性，跟着界面语言走）。"""
     return {
-        RESULT_OK: t('升级完成'),
+        RESULT_OK: t('升级完成，请重新打开程序'),
+        RESULT_RENAMED: t('升级完成，程序已改名为 {0}，请重新打开它（并把桌面快捷方式重新指'
+                          '向新文件）。旧版本已备份在 backup 目录里。').format(EXE_NAME),
         "pending": t('升级脚本还在等程序退出'),
         "fail_alive": t('程序没能正常退出，已放弃替换（原版本可以正常打开）；'
                         '请先在托盘图标上右键退出，再重新升级'),
@@ -50,7 +64,8 @@ def result_text(code):
         "fail_internal_locked": t('旧程序目录被占用，已取消替换，原版本可以正常打开'),
         "fail_copy_internal": t('新文件复制失败（磁盘空间不足或被安全软件拦截），已恢复原版本'),
         "fail_move_exe": t('新版本文件放不下（磁盘空间不足或被安全软件拦截），已恢复原版本'),
-        "fail_rollback": t('替换失败，而且自动恢复也失败了：请把同目录下的 .bak 文件改回原来的文件名再启动'),
+        "fail_rollback": t('替换失败，而且自动恢复也失败了：请到 backup 目录里把旧版本文件'
+                           '改回原来的文件名再启动'),
     }.get(str(code or ""), t('未知的升级结果标记：{0}').format(code))
 
 
@@ -133,44 +148,45 @@ def can_self_update():
     return bool(getattr(sys, "frozen", False))
 
 
-def _asset_kind(asset):
+def _asset_form(asset):
+    """按**资产名**判断这个包是便携版还是单文件版。
+
+    v0.6.8 起单文件版也装进 zip（为了让落地文件名固定成 `LLama-Launcher.exe`，
+    快捷方式不再随版本换名失效），所以**不能再靠扩展名区分形态**——
+    两个包都是 `.zip`，只有名字里的 `portable` 能分辨。
+    老 release（≤v0.6.7）的单文件资产是裸 `.exe`，这里一并认。
+    """
     name = str((asset or {}).get("name", "")).lower()
-    if name.endswith(".exe"):
-        return "exe"
-    if name.endswith(".zip"):
-        return "zip"
-    return "other"
+    if not (name.endswith(".zip") or name.endswith(".exe")):
+        return "other"
+    return "portable" if "portable" in name else "single"
 
 
 def pick_asset(release, arch=None, kind=None):
     """挑适合当前安装形态与架构的资产。
 
-    单文件/源码 → 优先 `.exe`；**便携目录 → 优先 `-portable.zip`**（v0.6.5 修：
+    **便携目录 → 只给 `-portable` 包；单文件 → 只给不带 portable 的包**（v0.6.5 修：
     原来一律优先 exe，便携版用户会被换成单文件包，`_internal/` 变成几十 MB 垃圾，
     启动还慢一截）。目标形态没有对应包时退而求其次，由界面如实说明。
     """
     arch = arch or host_arch()
     kind = kind or install_kind()
-    assets = release.get("assets") or []
-    exes = [a for a in assets if _asset_kind(a) == "exe"]
-    zips = [a for a in assets if _asset_kind(a) == "zip"]
+    assets = [a for a in (release.get("assets") or []) if _asset_form(a) != "other"]
+    want = "portable" if kind == "portable" else "single"
 
-    def match(pool, want_name=None):
-        if want_name:            # 先严格：架构 + 形态关键字都对上
-            for a in pool:
-                name = a.get("name", "").lower()
-                if arch in name and want_name in name:
-                    return a
-        for a in pool:           # 再放宽：只按架构
-            if arch in a.get("name", "").lower():
-                return a
+    def match(form, strict_arch=True):
+        for a in assets:
+            name = a.get("name", "").lower()
+            if _asset_form(a) != form:
+                continue
+            if strict_arch and arch not in name:
+                continue
+            return a
         return None
 
-    if kind == "portable":
-        got = match(zips, "portable") or match(exes)
-    else:
-        got = match(exes) or match(zips, "portable")
-    return got
+    # 严格：形态 + 架构都对；其次：形态对、架构不限；最后：架构对、形态退让
+    return match(want) or match(want, strict_arch=False) or \
+        match("portable" if want == "single" else "single")
 
 
 def disk_space_ok(path, need_bytes):
@@ -291,13 +307,14 @@ def download(url, dest, progress_cb=None, cancel=None, expect_size=0):
     return dest
 
 
-def extract_package(zip_path, stage_dir):
-    """把便携 zip 解到 stage_dir，返回 {"exe": 路径, "internal": 目录}。
+def extract_package(zip_path, stage_dir, want_internal=True):
+    """把下载到的 zip 解到 stage_dir，返回 {"exe": 路径, "internal": 目录或 None}。
 
-    **不照搬 zip 里的顶层目录名**：便携包里那层目录名含中文（`LLama启动器-win-x64-portable/`），
-    而 PyInstaller 写 zip 时没置 UTF-8 标志位，`zipfile` 按 cp437 解出来是乱码，
-    路径就没法用。这里按「以 .exe 结尾 / 在 `_internal/` 之下」两类逐条落盘，
-    既绕开乱码，也让替换脚本能预期目录结构。
+    **不照搬 zip 里的顶层目录名**：便携包里那层目录名可能含中文，而 PyInstaller 写 zip 时
+    没置 UTF-8 标志位，`zipfile` 按 cp437 解出来是乱码，路径就没法用。这里按
+    「以 .exe 结尾 / 在 `_internal/` 之下」两类逐条落盘，既绕开乱码，也让替换脚本能预期目录结构。
+
+    `want_internal=False`：单文件版的 zip 里只有一个 exe，没有 `_internal`，此时不报缺料。
     """
     if not zipfile.is_zipfile(zip_path):
         raise UpdateError(t('下载到的包不是有效 zip：{0}').format(os.path.basename(zip_path)))
@@ -316,7 +333,7 @@ def extract_package(zip_path, stage_dir):
                 continue
             if leaf.lower().endswith(".exe") and "_internal" not in parts:
                 if out_exe:
-                    continue           # 只认第一个 exe（便携包里本来就只有一个）
+                    continue           # 只认第一个 exe（包里本来就只有一个）
                 out_exe = os.path.join(stage_dir, "launcher-new.exe")
                 with zf.open(info) as src, open(out_exe, "wb") as dst:
                     shutil.copyfileobj(src, dst, 1024 * 512)
@@ -331,9 +348,9 @@ def extract_package(zip_path, stage_dir):
                 has_internal = True
     if not out_exe:
         raise UpdateError(t('包里没有找到启动器 exe'))
-    if not has_internal:
+    if want_internal and not has_internal:
         raise UpdateError(t('包里没有找到 _internal 目录，不像完整的便携包'))
-    return {"exe": out_exe, "internal": os.path.join(stage_dir, "_internal")}
+    return {"exe": out_exe, "internal": os.path.join(stage_dir, "_internal") if has_internal else None}
 
 
 def result_path():
@@ -536,18 +553,91 @@ def stage_dir_for(current_exe):
         return os.path.join(tempfile.gettempdir(), "llama_launcher_stage")
 
 
-def schedule_replace(new_exe, current_exe, pid=None, restart=True, internal_dir=None,
-                     res_path=None, launch=True):
-    """生成独立 .bat：等本进程退出 → 备份 → 覆盖 → 重启；**任何一步失败都回滚**。
+def prune_backups(exe_dir=None, keep=BACKUP_KEEP):
+    """把 `backup\\` 里最旧的留着，只保留最近 `keep` 份。
+
+    放在 **Python 侧、下次启动时**做，而不是写进替换脚本：脚本里要按时间排序就得
+    `for /f 'dir /b /o-d …'`，而 `dir` 的输出解析正是这次改造要避开的东西；
+    而且打扫失败绝不应该影响已经成功的安装。返回被删掉的目录名列表。
+    """
+    root = os.path.join(exe_dir or os.path.dirname(os.path.abspath(sys.executable)),
+                        BACKUP_DIR_NAME)
+    if not os.path.isdir(root):
+        return []
+    try:
+        entries = [os.path.join(root, n) for n in os.listdir(root)
+                   if os.path.isdir(os.path.join(root, n))]
+    except OSError:
+        return []
+    # 目录名是 `%Y%m%d-%H%M%S-vX.Y.Z`，按名字排就等于按时间排（不受区域设置影响）
+    entries.sort(key=lambda p: os.path.basename(p).lower(), reverse=True)
+    gone = []
+    for p in entries[keep:]:
+        try:
+            shutil.rmtree(p)
+            gone.append(os.path.basename(p))
+        except OSError:
+            pass          # 被占用就留着，下次再清，绝不为打扫报错
+    return gone
+
+
+def desktop_dir():
+    """桌面目录（跟随 OneDrive / 中文系统），拿不到返回 None。"""
+    cands = []
+    for env in ("OneDrive\\Desktop", "OneDrive\\桌面", "USERPROFILE"):
+        v = os.environ.get(env.split("\\")[0])
+        if v:
+            cands.append(os.path.join(v, *env.split("\\")[1:]) if "\\" in env else v)
+    for d in cands:
+        try:
+            if os.path.isdir(d):
+                return d
+        except OSError:
+            continue
+    return None
+
+
+def create_desktop_shortcut(exe_path, name=None):
+    """在桌面建一个指向 exe 的快捷方式（仅在「换名迁移」那一次提供）。
+
+    用 PowerShell 的 `WScript.Shell`，不引入 pywin32 依赖。成功返回快捷方式路径。
+    """
+    desk = desktop_dir()
+    if not desk:
+        raise UpdateError(t('找不到桌面目录，请手动把 {0} 发送到桌面快捷方式。').format(EXE_NAME))
+    lnk = os.path.join(desk, (name or "LLama 万能启动器") + ".lnk")
+    ps = ("$s=(New-Object -ComObject WScript.Shell).CreateShortcut('%s');"
+          "$s.TargetPath='%s';$s.WorkingDirectory='%s';$s.IconLocation='%s,0';$s.Save()"
+          % (lnk.replace("'", "''"), exe_path.replace("'", "''"),
+             os.path.dirname(os.path.abspath(exe_path)).replace("'", "''"),
+             exe_path.replace("'", "''")))
+    try:
+        r = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                           creationflags=CREATE_NO_WINDOW, capture_output=True, timeout=30)
+    except Exception as e:
+        raise UpdateError(t('创建快捷方式失败：{0}').format(e))
+    if r.returncode or not os.path.isfile(lnk):
+        raise UpdateError(t('创建快捷方式失败：{0}').format(
+            (r.stderr or r.stdout or b"").decode("utf-8", "replace").strip()[:200]))
+    return lnk
+
+
+def schedule_replace(new_exe, current_exe, pid=None, restart=False, internal_dir=None,
+                     res_path=None, launch=True, target_exe=None):
+    """生成独立 .bat：等本进程退出 → 旧文件收进 `backup\\` → 新文件改名落地；**每一步失败都回滚**。
 
     - `internal_dir=None`：单文件版，只换 exe。
     - `internal_dir` 给了值：便携版，连 `_internal` 一起换（新内容先在 stage 目录里
       备齐），用户自己的 `config.json` / `logs` / `stats.json` 一个都不碰。
       stage 放在**同一个盘**时靠目录改名完成替换：不复制 47MB，也不碰 xcopy。
+    - `target_exe`：落地文件名，默认固定的 `LLama-Launcher.exe`。与当前文件名不同时走
+      「换名迁移」，结果标记写 `ok_renamed`，界面据此提示重建快捷方式。
     - 结果写进 `res_path`（只有 ASCII 标记码），下次启动由界面翻成提示。
     - 脚本没有任何控制台窗口（DETACHED_PROCESS），脚本体尽量保持纯 ASCII。
     - `launch=False`：只生成不启动。界面要走「先备好 → 用户点确定 → 真退出」的节奏，
       脚本得在退出那一刻才起算等待预算，否则用户在提示框上多坐一会儿就被强杀了。
+    - `restart`：**v0.6.8 起被忽略，脚本永不自动拉起新版**。自动重启正是 PyInstaller
+      bootloader「父进程可执行文件校验」弹窗的触发路径（见 RESULT_RENAMED 上方的说明）。
 
     返回 bat 路径；准备阶段失败抛 UpdateError。
     """
@@ -561,16 +651,34 @@ def schedule_replace(new_exe, current_exe, pid=None, restart=True, internal_dir=
     # 那份覆盖掉 —— cmd 读着读着文件变了就直接退出，可能刚把 exe 改名成 .bak 就撒手，
     # 用户等于没有程序可用。这个坑是回归测试抓出来的（现象：脚本 0 秒退出、标记停在 pending）
     bat_path = os.path.join(tmp, "llama_launcher_update_%d.bat" % os.getpid())
+    # 备份文件想保留原文件名；但中文名一进 bat 就只能写成 8.3 短名（LLAMA~1.EXE），
+    # 用户打开 backup\ 只会看到一堆乱码似的短名。所以原文件名是纯 ASCII 才照搬，
+    # 否则用稳定的 ASCII 名字——版本信息已经在目录名里了。
+    orig_base = os.path.basename(os.path.abspath(current_exe))
     # 脚本里出现的每个路径都先过一遍：能换成纯 ASCII（8.3 短名）就换，
     # 因为 .bat 是按系统 OEM 代码页解析的，UTF-8 存的中文字节会变成另一个路径。
     # 下面所有派生路径都必须从这个「脚本侧写法」算，否则同一个文件会出现两种名字。
     res = _bat_safe(res_path or result_path())
     mark = _bat_safe(exit_mark_path())
     new_exe, current_exe = _bat_safe(new_exe), _bat_safe(current_exe)
-    bak = current_exe + ".bak"
     cur_dir = os.path.dirname(current_exe)
+    # v0.6.8 起旧文件不再散在程序目录里当 `.bak`，而是收进 `backup\<日期>-<旧版本>\`：
+    # 用户看得见、认得出是哪一版，回滚就是反向改名。
+    bak_dir = os.path.join(cur_dir, BACKUP_DIR_NAME,
+                           "%s-v%s" % (time.strftime("%Y%m%d-%H%M%S"), __version__))
+    bak_name = orig_base if orig_base.isascii() else "LLama-Launcher-old.exe"
+    bak = os.path.join(bak_dir, bak_name)
+    # 落地名固定（快捷方式不再随版本/架构换名）。与当前名不同 → 这一次是「换名迁移」
+    target = os.path.join(cur_dir, os.path.basename(target_exe or EXE_NAME))
+    renamed = os.path.normcase(target) != os.path.normcase(current_exe)
+    if renamed and os.path.exists(target):
+        # 目录里已经有同名的东西：不能悄悄覆盖，宁可不动
+        raise UpdateError(t('目标文件已存在，无法改名升级：{0}').format(target))
+    tgt_exe = _bat_safe(target)
+    code_ok = RESULT_RENAMED if renamed else RESULT_OK
     tgt_internal = os.path.join(cur_dir, "_internal")
-    old_internal = os.path.join(cur_dir, "_internal.old")
+    # 旧的 _internal 一起收进备份目录（不再散在程序目录里叫 _internal.old）
+    old_internal = os.path.join(bak_dir, "_internal")
     stage_internal = _bat_safe(internal_dir) if internal_dir else ""
     stage_root = os.path.dirname(stage_internal) if stage_internal else ""
     if stage_internal and os.path.normcase(stage_internal) == os.path.normcase(tgt_internal):
@@ -588,9 +696,11 @@ def schedule_replace(new_exe, current_exe, pid=None, restart=True, internal_dir=
     lines += [f'echo pending> "{res}"']
     lines += _wait_for_exit(pid, mark=mark)
 
+    lines += [f'mkdir "{bak_dir}" 2>nul',
+              f'if not exist "{bak_dir}" (echo fail_locked> "{res}" & goto end)']
+
     if internal_dir:
         # 便携版：exe + _internal 都要换，先挪旧的，再放新的，全程可回滚
-        lines += [f'if exist "{bak}" del /f /q "{bak}"']
         # 运行中的 exe 允许改名（实测 rc=0），这一步几乎不会挡路；真失败了就是权限问题，
         # 救援过就说明进程压根没让位，报 fail_alive 比「被占用」更贴近真相
         lines += _bat_move_retry(current_exe, bak, res=res, code="fail_locked", tag="b",
@@ -622,18 +732,17 @@ def schedule_replace(new_exe, current_exe, pid=None, restart=True, internal_dir=
                       f'if errorlevel 1 (echo fail_copy_internal> "{res}" & goto rollback)']
         lines += [
             f'if not exist "{new_exe}" (echo fail_move_exe> "{res}" & goto rollback)',
-            f'move /y "{new_exe}" "{current_exe}" >nul',
+            # 落地名固定为 EXE_NAME：与当前名不同就是「换名迁移」，同一次改名顺便完成
+            f'move /y "{new_exe}" "{tgt_exe}" >nul',
             f'if errorlevel 1 (echo fail_move_exe> "{res}" & goto rollback)',
-            # 到这一步 exe 与 _internal **都已经是新的**，安装已经能用了：先把结论落盘、先把新实例拉起来，
-            # 再去做「删 .bak / 删 _internal.old / 删暂存目录」这些打扫动作。
-            # 顺序反过来就有风险：实测遇到过「文件全换好了，脚本却在打扫前被打断」——
-            # 那时标记还停在 pending，用户明明升级成功却被告知「正在升级」，而且新版根本没被拉起来。
-            # 现在最坏情况只是留几个待清理的旧文件（下次升级开头会清），安装本身与提示都是对的。
-            # 先写 ok 再 start：反过来的话新实例启动时可能读到 pending，白报一句「还在等程序退出」。
-            f'echo ok> "{res}"',
-            (f'start "" "{current_exe}"' if restart else "rem no restart"),
-            f'if exist "{old_internal}" rd /s /q "{old_internal}"',
-            f'del /f /q "{bak}" >nul 2>nul',
+            # 到这一步 exe 与 _internal **都已经是新的**，安装已经能用了：先把结论落盘，
+            # 再去做「删暂存目录」这些打扫动作。顺序反过来就有风险：实测遇到过
+            # 「文件全换好了，脚本却在打扫前被打断」——那时标记还停在 pending，
+            # 用户明明升级成功却被告知「正在升级」。现在最坏情况只是留一个待清的暂存目录。
+            # 这里**不 start 新实例**：单文件版是双进程，脚本 start 起来的子进程会被
+            # PyInstaller 的父进程校验拦下（时灵时不灵的 Security validation failure 弹窗）。
+            f'echo {code_ok}> "{res}"',
+            "rem no restart: the user opens the new build by hand",
             ("rem keep stage (it is the program folder itself, never touch it)"
              if not clean_stage else f'if exist "{stage_root}" rd /s /q "{stage_root}"'),
             "goto end",
@@ -642,26 +751,23 @@ def schedule_replace(new_exe, current_exe, pid=None, restart=True, internal_dir=
             f'if exist "{old_internal}" move /y "{old_internal}" "{tgt_internal}" >nul',
             f'move /y "{bak}" "{current_exe}" >nul',
             # 回滚成功就**保留原来的失败原因**，界面才知道是哪一步出的问题；
-            # 只有回滚也失败才改成 fail_rollback（那时才需要教用户手动改 .bak）
+            # 只有回滚也失败才改成 fail_rollback（那时才需要教用户从 backup 目录手动改回）
             f'if errorlevel 1 (echo fail_rollback> "{res}")',
         ]
     else:
         # 单文件版：只有 exe（这里不能复用上面的 :rollback——那条会清 _internal，
         # 而单文件版根本没动过它，误删就是拿用户目录里的东西开刀）
-        lines += [
-            f'if exist "{bak}" del /f /q "{bak}"',
-        ] + _bat_move_retry(current_exe, bak, res=res, code="fail_locked", tag="b",
-                            tries=3, sleep_s=1,
-                            on_fail=[f'if "%UP_RESCUED%"=="1" (echo fail_alive> "{res}" & goto end)',
-                                     f'echo fail_locked> "{res}"',
-                                     "goto end"]) + [
+        lines += _bat_move_retry(current_exe, bak, res=res, code="fail_locked", tag="b",
+                                tries=3, sleep_s=1,
+                                on_fail=[f'if "%UP_RESCUED%"=="1" (echo fail_alive> "{res}" & goto end)',
+                                         f'echo fail_locked> "{res}"',
+                                         "goto end"]) + [
             f'if not exist "{new_exe}" (echo fail_move_exe> "{res}" & goto rollback_exe)',
-            f'move /y "{new_exe}" "{current_exe}" >nul',
+            f'move /y "{new_exe}" "{tgt_exe}" >nul',
             f'if errorlevel 1 (echo fail_move_exe> "{res}" & goto rollback_exe)',
-            f'del /f /q "{bak}" >nul 2>nul',
-            # 先写 ok 再拉起来：反过来的话新实例启动时可能读到 pending，白报一句「还在升级」
-            f'echo ok> "{res}"',
-            (f'start "" "{current_exe}"' if restart else "rem no restart"),
+            # 结论先落盘，且**不 start**：理由见上面便携版那条注释
+            f'echo {code_ok}> "{res}"',
+            "rem no restart: the user opens the new build by hand",
             "goto end",
             ":rollback_exe",
             f'move /y "{bak}" "{current_exe}" >nul',
