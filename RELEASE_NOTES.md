@@ -1,6 +1,66 @@
 # LLama 启动器 发布说明 / Release Notes
 
-> 最新版本 / Latest release: **v0.6.6** · 发布日期 / Released: 2026-11-29
+> 最新版本 / Latest release: **v0.6.7** · 发布日期 / Released: 2026-12-04
+
+---
+
+# LLama 启动器 v0.6.7 发布说明 / Release Notes
+
+> 🖼️ **界面不再来回拉伸**：点「高级参数 / 多显卡」时窗口只在该不够时补差，永不因折叠而缩小。
+> 🦙 **llama.cpp 已到 v1.1.1，Qwen4 支持在这个版本里**——但它的二进制不在 `v1.1.1` 标签下，见下文。
+
+## English
+
+### Highlights
+
+- **llama.cpp v1.1.1 ships its binaries somewhere else now.** Since 4 Dec the stable tag contains
+  exactly one asset — a 7-byte `nightly-tag.txt` whose whole content is `b12977`, the nightly that holds
+  all 38 packages. **Qwen4-35B-A3B support arrives in that build.** In the launcher's "Update llama.cpp"
+  tab, the `v1.1.1` row correctly reports *no prebuilt packages*; pick the **`b12977`** row instead.
+  Upgrading through the built-in updater was verified end to end: `b12810 → b12977`
+  (`1.1.1-dev`, commit `1579b0254`), with `bak\b12810.zip` written first and models/config untouched.
+- **Qwen4 speculative decoding.** External MTP heads for the Qwen4 graph (`qwen4exp-mtp`) are detected as
+  draft heads, so they never appear in the main-model list and pair with `--spec-type draft-mtp`.
+
+### Fixes
+
+- **Collapsible sections no longer stretch and shrink the window.** Expanding 基本参数 / 高级参数 /
+  多显卡 pinned the panel's minimum height to the whole content `sizeHint`; that raised the window's own
+  minimum, so Qt was forced to grow it, and collapsing resized it straight back down. The window now
+  grows only by the actual deficit and never shrinks on collapse. Two floors apply — 660 px for the
+  window, 300 px for the bottom tab area (日志 / 命令预览 / 模型下载…) so it can't be squeezed out —
+  both following the UI font scale, with growth capped by the screen's available height.
+
+## 中文
+
+### 重点
+
+- **llama.cpp v1.1.1 的二进制不在这个标签下。** 12 月 4 日起官方改了发版方式：稳定标签里只有
+  一个 7 字节的 `nightly-tag.txt`，内容就是 `b12977`，真正的 38 个包全在那个 nightly 上。
+  **Qwen4-35B-A3B 的支持就在这个构建里。** 所以在「更新 llama.cpp」页里，`v1.1.1` 那一行显示
+  「无预编译包」是正确的，要装的是 **`b12977`** 那一行。已用**自带更新器**完整跑通一次：
+  `b12810 → b12977`（`1.1.1-dev`，commit `1579b0254`），安装前自动生成备份 `bak\b12810.zip`，
+  模型与配置不动。
+- **Qwen4 投机解码。** Qwen4 图的外挂 MTP 头（`qwen4exp-mtp`）会被识别成草稿头，因此不会混进主模型
+  列表，配合 `--spec-type draft-mtp` 正常使用。
+
+### 修复
+
+- **三个弹性区不再把窗口来回拉伸。** 展开「基本参数 / 高级参数 / 多显卡」时，参数区的最小高度被钉成
+  整块内容的 `sizeHint`，等于把窗口自身的最小尺寸顶上去，Qt 只好把窗口拉长；折叠时又直接缩回刚好包住
+  内容的高度。现在改成：**只在真装不下时补差、折叠永不缩小**。同时设两条底线——整窗 660 px、底部功能区
+  （运行日志 / 命令预览 / 模型下载…）300 px，功能区不会再被挤没；两条线都跟界面字号缩放，长高时以屏幕
+  可用高度封顶，不会长到标题栏跑出屏幕。
+
+### 下载 / Downloads
+
+| 资产 | 说明 |
+|------|------|
+| `LLama-Launcher-v0.6.7-win-x64.exe` | 单文件版（x64），无需安装 Python，双击即用 |
+| `LLama-Launcher-v0.6.7-win-x64-portable.zip` | 便携版（x64），解压即用 |
+| `LLama-Launcher-v0.6.7-win-arm64.exe` | 单文件版（ARM64，骁龙本 / Windows on ARM） |
+| `LLama-Launcher-v0.6.7-win-arm64-portable.zip` | 便携版（ARM64），解压即用 |
+| `Arm64.bat` | ARM64 一键启动脚本，与 exe 同目录双击即可（优先 arm64） |
 
 ---
 
@@ -83,10 +143,10 @@ generate-then-launch rhythm.
 
 | File | Description |
 |------|-------------|
-| `LLama-Launcher-v0.6.6-win-x64.exe` | Single-file build (x64) — no Python required |
-| `LLama-Launcher-v0.6.6-win-x64-portable.zip` | Portable build (x64) — extract and run |
-| `LLama-Launcher-v0.6.6-win-arm64.exe` | Single-file build (ARM64, Snapdragon / Windows on ARM) |
-| `LLama-Launcher-v0.6.6-win-arm64-portable.zip` | Portable build (ARM64) — extract and run |
+| `LLama-Launcher-v0.6.7-win-x64.exe` | Single-file build (x64) — no Python required |
+| `LLama-Launcher-v0.6.7-win-x64-portable.zip` | Portable build (x64) — extract and run |
+| `LLama-Launcher-v0.6.7-win-arm64.exe` | Single-file build (ARM64, Snapdragon / Windows on ARM) |
+| `LLama-Launcher-v0.6.7-win-arm64-portable.zip` | Portable build (ARM64) — extract and run |
 | `Arm64.bat` | One-click launcher for ARM64 — put it next to the exe, it always starts the arm64 build |
 
 ## 中文
@@ -139,10 +199,10 @@ generate-then-launch rhythm.
 
 | 文件 | 说明 |
 |------|------|
-| `LLama-Launcher-v0.6.6-win-x64.exe` | 单文件版（x64），无需 Python，双击即用 |
-| `LLama-Launcher-v0.6.6-win-x64-portable.zip` | 便携版（x64），解压即用 |
-| `LLama-Launcher-v0.6.6-win-arm64.exe` | 单文件版（ARM64，骁龙本 / Windows on ARM） |
-| `LLama-Launcher-v0.6.6-win-arm64-portable.zip` | 便携版（ARM64），解压即用 |
+| `LLama-Launcher-v0.6.7-win-x64.exe` | 单文件版（x64），无需 Python，双击即用 |
+| `LLama-Launcher-v0.6.7-win-x64-portable.zip` | 便携版（x64），解压即用 |
+| `LLama-Launcher-v0.6.7-win-arm64.exe` | 单文件版（ARM64，骁龙本 / Windows on ARM） |
+| `LLama-Launcher-v0.6.7-win-arm64-portable.zip` | 便携版（ARM64），解压即用 |
 | `Arm64.bat` | ARM64 一键启动脚本，与 exe 同目录双击即可（永远优先 arm64） |
 
 ---

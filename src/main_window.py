@@ -17,7 +17,7 @@ from .system_monitor import SystemMonitor
 from .themes import THEMES
 from .updater_tab import UpdaterTab
 from .i18n import t
-from .ui.widgets import CollapsibleBox, _AspectImageLabel
+from .ui.widgets import MIN_TABS_H, MIN_WINDOW_H, CollapsibleBox, _AspectImageLabel, ui_min
 from .ui.kit import Badge, Card, ColumnResizer
 from .ui.workers import _LlamaVersionWorker
 from .ui.gpu_probe import GpuMixin
@@ -359,7 +359,7 @@ class MainWindow(MenuAboutMixin, ConfigIOMixin, AppPrefsMixin, TrayPillMixin, Ag
         _add_tab(self.download_tab, t('模型下载'), "download")
         _add_tab(self.updater_tab, t('更新 llama.cpp'), "updater")
         self.tabs = tabs
-        self.tabs.setMinimumHeight(280)
+        self.tabs.setMinimumHeight(ui_min(MIN_TABS_H))   # 功能区保底：参数区再挤也不许把它压没
         # 恢复上次的标签顺序，并在拖动后持久化
         self._restore_tab_order()
         tabs.tabBar().tabMoved.connect(self._on_tab_moved)
@@ -483,6 +483,8 @@ class MainWindow(MenuAboutMixin, ConfigIOMixin, AppPrefsMixin, TrayPillMixin, Ag
         self.setWindowTitle(t('LLama 启动器 v{0}').format(__version__))
         # 双排按钮网格 + 广告位需要较宽窗口，直接以目标尺寸初始化
         self.resize(1280, 1280)
+        # 整窗最小高度：折叠/展开三个弹性区时，窗口只会「不够才长大」，永远不会被缩到这条线以下
+        self.setMinimumHeight(ui_min(MIN_WINDOW_H))
 
 
     # ---------------------------------------------------- 监控槽（关窗后仍可能被投递）
