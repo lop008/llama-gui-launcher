@@ -1,5 +1,17 @@
 # -*- coding: utf-8 -*-
 STRINGS = {
+    "自定义对话模板:": "Custom chat template:",
+    "附加参数:": "Extra arguments:",
+    "留空 = 使用模型内置模板": "Empty = use the model's built-in template",
+    "例如: --seed 42 --min-p 0.05": "e.g. --seed 42 --min-p 0.05",
+    "自定义 Jinja 对话模板（--chat-template）：模型没带模板、或自带模板坏了时的救急通道，\n整段覆盖模型 GGUF 里的 tokenizer.chat_template。\n留空 = 不传该参数（用模型内置模板）。\n导出 .bat 时模板会自动写成 bat 同目录的随附 .jinja 文件（--chat-template-file），\n双击启动不受模板里的换行/引号影响。": "Custom Jinja chat template (--chat-template): the emergency route for when the model ships without a template or its template is broken.\nIt overrides tokenizer.chat_template from the model's GGUF entirely.\nEmpty = don't pass the flag (use the model's built-in template).\nWhen exporting a .bat, the template is written to an accompanying .jinja file next to the bat (--chat-template-file),\nso double-click launch is unaffected by newlines or quotes inside the template.",
+    "界面还没收录的 llama.cpp 参数都写在这里，原样追加到启动命令末尾（兜底通道）。\n按 shell 规则拆分：含空格的值用引号包住。\n例如：--seed 42 --min-p 0.05 --no-webui\n引号不配对时整段忽略，避免把半截参数传给 llama-server。": "Any llama.cpp flags the interface doesn't cover yet go here; they are appended verbatim to the end of the launch command (fallback channel).\nSplit by shell rules: wrap values containing spaces in quotes.\ne.g. --seed 42 --min-p 0.05 --no-webui\nIf quotes don't pair up the whole field is ignored, so no half token ever reaches llama-server.",
+    "自定义对话模板(--chat-template)": "Custom chat template (--chat-template)",
+    "模板文件(--chat-template-file)": "Template file (--chat-template-file)",
+    "自定义 Jinja 对话模板：整段覆盖模型内置的对话格式，模型没带模板或模板坏了时的救急通道。": "Custom Jinja chat template: overrides the model's built-in chat format entirely; the emergency route when the model ships without a template or its template is broken.",
+    "从文件读取自定义 Jinja 对话模板：内容与 --chat-template 相同，只是模板放在外置文件里（导出 .bat 时用这种方式，避免换行和引号被 cmd 弄坏）。": "Reads a custom Jinja chat template from a file: same content as --chat-template, only the template lives in an external file (used when exporting a .bat, so newlines and quotes don't get mangled by cmd).",
+    "模板文件：读取失败，已跳过": "Template file: failed to read, skipped",
+    "模板文件：未找到“{0}”": "Template file: \"{0}\" not found",
     "准备升级": "Preparing to update",
     "创建快捷方式失败：{0}": "Failed to create the shortcut: {0}",
     "创建桌面快捷方式": "Create desktop shortcut",

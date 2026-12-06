@@ -4,7 +4,7 @@
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QSpinBox, QVBoxLayout, QWidget,
+    QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
 from ..cmd_builder import KV_CACHE_TYPES, SPLIT_MODES
 from ..i18n import t
@@ -440,6 +440,32 @@ class LayoutBasicMixin:
         self.label_moe_hint.setStyleSheet("color: #8a8a8a;")
         self.label_moe_hint.setWordWrap(True)
         grid.addWidget(self.label_moe_hint, 6, 0, 1, 8)
+
+        # ---- 第 7/8 行：自定义对话模板 + 附加参数（v0.6.9）----
+        # 两个都是「兜底通道」：模板救模型没带模板/模板坏了的急，附加参数覆盖
+        # 界面还没收录的所有 llama.cpp 参数。多行文本框独占整行宽度。
+        grid.addWidget(QLabel(t('自定义对话模板:')), 7, 0, 1, 8)
+        self.edit_chat_tpl = QPlainTextEdit()
+        self.edit_chat_tpl.setPlaceholderText(t('留空 = 使用模型内置模板'))
+        self.edit_chat_tpl.setMaximumHeight(76)
+        self.edit_chat_tpl.setToolTip(
+            t('自定义 Jinja 对话模板（--chat-template）：模型没带模板、或自带模板坏了时的救急通道，\n'
+              '整段覆盖模型 GGUF 里的 tokenizer.chat_template。\n'
+              '留空 = 不传该参数（用模型内置模板）。\n'
+              '导出 .bat 时模板会自动写成 bat 同目录的随附 .jinja 文件（--chat-template-file），\n'
+              '双击启动不受模板里的换行/引号影响。'))
+        grid.addWidget(self.edit_chat_tpl, 8, 0, 1, 8)
+
+        grid.addWidget(QLabel(t('附加参数:')), 9, 0, 1, 8)
+        self.edit_extra_args = QPlainTextEdit()
+        self.edit_extra_args.setPlaceholderText(t('例如: --seed 42 --min-p 0.05'))
+        self.edit_extra_args.setMaximumHeight(56)
+        self.edit_extra_args.setToolTip(
+            t('界面还没收录的 llama.cpp 参数都写在这里，原样追加到启动命令末尾（兜底通道）。\n'
+              '按 shell 规则拆分：含空格的值用引号包住。\n'
+              '例如：--seed 42 --min-p 0.05 --no-webui\n'
+              '引号不配对时整段忽略，避免把半截参数传给 llama-server。'))
+        grid.addWidget(self.edit_extra_args, 10, 0, 1, 8)
 
         # ---- 「生成参数」分组：每行 4 组 ----
         # 第 0 行末尾：批大小（前三组 上下文预设/上下文长度/预测Token 在 _build_basic）

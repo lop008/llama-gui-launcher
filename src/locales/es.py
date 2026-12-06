@@ -1,5 +1,17 @@
 # -*- coding: utf-8 -*-
 STRINGS = {
+    "自定义对话模板:": "Plantilla de chat personalizada:",
+    "附加参数:": "Argumentos extra:",
+    "留空 = 使用模型内置模板": "Vacío = usar la plantilla integrada del modelo",
+    "例如: --seed 42 --min-p 0.05": "p. ej.: --seed 42 --min-p 0.05",
+    "自定义 Jinja 对话模板（--chat-template）：模型没带模板、或自带模板坏了时的救急通道，\n整段覆盖模型 GGUF 里的 tokenizer.chat_template。\n留空 = 不传该参数（用模型内置模板）。\n导出 .bat 时模板会自动写成 bat 同目录的随附 .jinja 文件（--chat-template-file），\n双击启动不受模板里的换行/引号影响。": "Plantilla de chat Jinja personalizada (--chat-template): la vía de emergencia cuando el modelo no trae plantilla o la suya está rota.\nSobrescribe por completo tokenizer.chat_template del GGUF del modelo.\nVacío = no se pasa el argumento (se usa la plantilla integrada del modelo).\nAl exportar un .bat, la plantilla se escribe en un archivo .jinja adjunto junto al bat (--chat-template-file),\nel lanzamiento con doble clic no se ve afectado por saltos de línea ni comillas de la plantilla.",
+    "界面还没收录的 llama.cpp 参数都写在这里，原样追加到启动命令末尾（兜底通道）。\n按 shell 规则拆分：含空格的值用引号包住。\n例如：--seed 42 --min-p 0.05 --no-webui\n引号不配对时整段忽略，避免把半截参数传给 llama-server。": "Todos los argumentos de llama.cpp que la interfaz aún no recoge se escriben aquí y se añaden tal cual al final del comando de inicio (vía de respaldo).\nSe dividen según reglas de shell: los valores con espacios van entre comillas.\np. ej.: --seed 42 --min-p 0.05 --no-webui\nSi las comillas no emparejan, todo el campo se ignora para no mandar medio argumento a llama-server.",
+    "自定义对话模板(--chat-template)": "Plantilla de chat personalizada (--chat-template)",
+    "模板文件(--chat-template-file)": "Archivo de plantilla (--chat-template-file)",
+    "自定义 Jinja 对话模板：整段覆盖模型内置的对话格式，模型没带模板或模板坏了时的救急通道。": "Plantilla de chat Jinja personalizada: sobrescribe por completo el formato de chat integrado del modelo; la vía de emergencia cuando el modelo no trae plantilla o la suya está rota.",
+    "从文件读取自定义 Jinja 对话模板：内容与 --chat-template 相同，只是模板放在外置文件里（导出 .bat 时用这种方式，避免换行和引号被 cmd 弄坏）。": "Lee una plantilla de chat Jinja personalizada desde un archivo: mismo contenido que --chat-template, solo que la plantilla vive en un archivo externo (se usa al exportar un .bat, para que cmd no estropee saltos de línea ni comillas).",
+    "模板文件：读取失败，已跳过": "Archivo de plantilla: fallo de lectura, se omitió",
+    "模板文件：未找到“{0}”": "Archivo de plantilla: no se encontró «{0}»",
     "准备升级": "Preparando la actualización",
     "创建快捷方式失败：{0}": "No se pudo crear el acceso directo: {0}",
     "创建桌面快捷方式": "Crear acceso directo en el escritorio",

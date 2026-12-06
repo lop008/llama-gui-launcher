@@ -66,6 +66,10 @@ DEFAULTS = {
         "reasoning_mode": "auto",
         "reasoning_effort": "",
         "reasoning_budget": -1,
+        # 自定义对话模板（v0.6.9）：非空 = 原样以 --chat-template 下发（模型没带模板/模板坏了救急）
+        "chat_template": "",
+        # 自定义附加参数（v0.6.9 兜底）：原样追加到启动命令末尾，覆盖界面未收录的参数
+        "extra_args": "",
         "slots": -1,
         "temp": 0.8,
         "top_p": 0.95,

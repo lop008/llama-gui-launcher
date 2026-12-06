@@ -29,6 +29,7 @@ class ConfigIOMixin:
             self.combo_spec, self.combo_draft, self.spin_spec_n,
             self.check_jinja, self.combo_thinking, self.combo_reasoning,
             self.spin_reasoning_budget,
+            self.edit_chat_tpl, self.edit_extra_args,
         ]
 
     def _on_moe_changed(self):
@@ -96,6 +97,9 @@ class ConfigIOMixin:
                                     and (getattr(self, "_chat_caps", {}) or {}).get("effort"))
                                 else "",
             "reasoning_budget": self.spin_reasoning_budget.value(),
+            # 自定义对话模板 / 附加参数（v0.6.9）：多行文本框，空 = 不下发
+            "chat_template": self.edit_chat_tpl.toPlainText().strip(),
+            "extra_args": self.edit_extra_args.toPlainText().strip(),
             "slots": self.spin_slots.value(),
             "temp": self.spin_temp.value(),
             "top_p": self.spin_topp.value(),
@@ -149,6 +153,8 @@ class ConfigIOMixin:
         self.check_mmap.setChecked(bool(s.get("no_mmap", False)))
         self.check_browser.setChecked(bool(s.get("auto_open_browser", True)))
         self.spin_timeout.setValue(int(s.get("timeout", 3600)))
+        self.edit_chat_tpl.setPlainText(str(s.get("chat_template") or ""))
+        self.edit_extra_args.setPlainText(str(s.get("extra_args") or ""))
 
         # 多显卡 / MTP（功能 3/4）
         sm = str(s.get("split_mode") or "layer")
