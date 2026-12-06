@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shlex
 
 from .spec_decode import SPEC_CLI
 
@@ -270,6 +271,25 @@ def build_args(model_path, mmproj_path, s, llama_dir, launcher_exe=None):
         rbudget = -1
     if rbudget >= 0:
         args += ["--reasoning-budget", str(rbudget)]
+
+    # ---- 自定义对话模板（v0.6.9）：--chat-template ----
+    # 模型没带模板或自带模板坏了时的救急通道；空 = 不下发（用模型内置模板）。
+    # 模板天生是多行 Jinja 文本：原样作为单个参数下发——启动路径是
+    # subprocess 列表 → argv 级，换行安全；导出 .bat 时由 build_bat_content
+    # 另走「随附模板文件」方案（cmd.exe 承载不了内联的换行/引号）。
+    tpl = str(s.get("chat_template") or "").strip()
+    if tpl:
+        args += ["--chat-template", tpl]
+
+    # ---- 自定义附加参数（v0.6.9 兜底）：原样追加到命令末尾 ----
+    # 一个框覆盖界面尚未收录的全部 llama.cpp 参数（以及未来的新参数）：
+    # 按 shell 规则拆分后原样追加；引号不配对时宁可不传，也不传半截 token。
+    extra = str(s.get("extra_args") or "").strip()
+    if extra:
+        try:
+            args += shlex.split(extra)
+        except ValueError:
+            pass
     return args
 
 
@@ -332,8 +352,15 @@ def quote_bat(a):
     return '"' + a.replace('"', '\\"') + '"'
 
 
-def build_bat_content(model_path, mmproj_path, s, llama_dir, launcher_exe=None):
-    """根据配置生成可直接双击启动 llama-server 的 .bat 内容（UTF-8）。"""
+def build_bat_content(model_path, mmproj_path, s, llama_dir, launcher_exe=None, bat_dest=None):
+    """根据配置生成可直接双击启动 llama-server 的 .bat 内容（UTF-8）。
+
+    bat_dest（v0.6.9）：.bat 的最终落盘路径。设置了自定义对话模板时，模板
+    一律写成 bat 同目录的随附 <别名>_chat_template.jinja，并以
+    --chat-template-file 引用——cmd.exe 按物理行截断引号串，模板里的换行/
+    引号/百分号都会跟 cmd 解析打架，内联进 bat 必坏；随附文件按字节透传，
+    没有任何转义问题。bat_dest 缺失（调用方不落盘）时退回内联 --chat-template。
+    """
     args = build_args(model_path, mmproj_path, s, llama_dir, launcher_exe=launcher_exe)
     alias = model_alias(model_path)
     host = str(s.get("host", "127.0.0.1"))
@@ -354,7 +381,25 @@ def build_bat_content(model_path, mmproj_path, s, llama_dir, launcher_exe=None):
     if s.get("auto_open_browser", True):
         L.append(f'start "" "{scheme}://{host}:{port}/"')
 
-    L.append(" ".join(quote_bat(a) for a in args))
+    # v0.6.9：自定义对话模板不内联进 bat（换行/引号/百分号都会弄坏 cmd 解析），
+    # 改写随附 <别名>_chat_template.jinja 并以 --chat-template-file 引用；
+    # %~dp0 不能过 quote_bat（% 会被加倍写坏），单独标记原样拼接。
+    raw = set()
+    tpl = str(s.get("chat_template") or "").strip()
+    if tpl and bat_dest:
+        try:
+            i = args.index("--chat-template")
+        except ValueError:
+            i = -1
+        if i >= 0 and i + 1 < len(args):
+            sidecar = model_alias(model_path) + "_chat_template.jinja"
+            sidecar_path = os.path.join(os.path.dirname(os.path.abspath(bat_dest)), sidecar)
+            with open(sidecar_path, "w", encoding="utf-8", newline="\n") as f:
+                f.write(tpl)
+            ref = '"%~dp0' + sidecar + '"'
+            args[i:i + 2] = ["--chat-template-file", ref]
+            raw.add(ref)
+    L.append(" ".join((a if a in raw else quote_bat(a)) for a in args))
     L.append("echo.")
     L.append("pause")
     return "\r\n".join(L) + "\r\n"

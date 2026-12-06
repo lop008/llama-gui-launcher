@@ -1,5 +1,17 @@
 # -*- coding: utf-8 -*-
 STRINGS = {
+    "自定义对话模板:": "Modèle de conversation personnalisé :",
+    "附加参数:": "Arguments supplémentaires :",
+    "留空 = 使用模型内置模板": "Vide = utiliser le modèle intégré du modèle",
+    "例如: --seed 42 --min-p 0.05": "ex. : --seed 42 --min-p 0.05",
+    "自定义 Jinja 对话模板（--chat-template）：模型没带模板、或自带模板坏了时的救急通道，\n整段覆盖模型 GGUF 里的 tokenizer.chat_template。\n留空 = 不传该参数（用模型内置模板）。\n导出 .bat 时模板会自动写成 bat 同目录的随附 .jinja 文件（--chat-template-file），\n双击启动不受模板里的换行/引号影响。": "Modèle de conversation Jinja personnalisé (--chat-template) : solution de dépannage quand le modèle n'a pas de modèle ou que le sien est cassé.\nRemplace entièrement tokenizer.chat_template du GGUF du modèle.\nVide = le drapeau n'est pas passé (le modèle intégré du modèle est utilisé).\nÀ l'export .bat, le modèle est écrit dans un fichier .jinja joint à côté du bat (--chat-template-file),\nle lancement par double-clic n'est donc pas affecté par les sauts de ligne ou guillemets du modèle.",
+    "界面还没收录的 llama.cpp 参数都写在这里，原样追加到启动命令末尾（兜底通道）。\n按 shell 规则拆分：含空格的值用引号包住。\n例如：--seed 42 --min-p 0.05 --no-webui\n引号不配对时整段忽略，避免把半截参数传给 llama-server。": "Tous les drapeaux llama.cpp que l'interface ne couvre pas encore s'écrivent ici ; ils sont ajoutés tels quels à la fin de la commande de lancement (voie de secours).\nDécoupés selon les règles du shell : les valeurs contenant des espaces se mettent entre guillemets.\nex. : --seed 42 --min-p 0.05 --no-webui\nSi les guillemets ne sont pas appariés, tout le champ est ignoré pour éviter qu'un demi-drapeau n'atteigne llama-server.",
+    "自定义对话模板(--chat-template)": "Modèle de conversation personnalisé (--chat-template)",
+    "模板文件(--chat-template-file)": "Fichier de modèle (--chat-template-file)",
+    "自定义 Jinja 对话模板：整段覆盖模型内置的对话格式，模型没带模板或模板坏了时的救急通道。": "Modèle de conversation Jinja personnalisé : remplace entièrement le format de conversation intégré du modèle ; solution de dépannage quand le modèle n'a pas de modèle ou que le sien est cassé.",
+    "从文件读取自定义 Jinja 对话模板：内容与 --chat-template 相同，只是模板放在外置文件里（导出 .bat 时用这种方式，避免换行和引号被 cmd 弄坏）。": "Lit un modèle de conversation Jinja personnalisé depuis un fichier : même contenu que --chat-template, sauf que le modèle réside dans un fichier externe (utilisé à l'export .bat, pour que cmd ne casse pas les sauts de ligne ni les guillemets).",
+    "模板文件：读取失败，已跳过": "Fichier de modèle : échec de la lecture, ignoré",
+    "模板文件：未找到“{0}”": "Fichier de modèle : « {0} » introuvable",
     "准备升级": "Préparation de la mise à jour",
     "创建快捷方式失败：{0}": "Échec de la création du raccourci : {0}",
     "创建桌面快捷方式": "Créer un raccourci sur le Bureau",

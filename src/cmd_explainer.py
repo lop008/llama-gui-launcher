@@ -21,7 +21,7 @@ VALUE_FLAGS = {
     "--top-p", "--repeat-penalty", "--host", "--port", "--api-key", "--timeout",
     "--reasoning", "--reasoning-budget", "--chat-template-kwargs", "--spec-type",
     "--spec-draft-model", "--spec-draft-n-max", "--n-cpu-moe", "--moe-cache-mib",
-    "--ssl-key-file", "--ssl-cert-file",
+    "--ssl-key-file", "--ssl-cert-file", "--chat-template", "--chat-template-file",
 }
 
 # 长写法 → 表内 key，避免同一条说明写两遍
@@ -57,6 +57,8 @@ DESC = {
     "--reasoning": "思考开关：on 强制先思考，off 直接回答，auto 由模型自己判断。",
     "--reasoning-budget": "思考预算：限制思考阶段最多花掉多少 token，防止它想太久。",
     "--chat-template-kwargs": "传给对话模板的额外变量，例如 {\"reasoning_effort\":\"medium\"} 用来控制思考深度。",
+    "--chat-template": "自定义 Jinja 对话模板：整段覆盖模型内置的对话格式，模型没带模板或模板坏了时的救急通道。",
+    "--chat-template-file": "从文件读取自定义 Jinja 对话模板：内容与 --chat-template 相同，只是模板放在外置文件里（导出 .bat 时用这种方式，避免换行和引号被 cmd 弄坏）。",
     "--spec-type": "投机解码方式：先让小草稿猜一串 token，再由主模型一次性验证，提速但不降低质量。",
     "--spec-draft-model": "草稿模型：负责猜 token 的小权重，必须与主模型同词表、同架构族。",
     "--spec-draft-n-max": "一次最多猜多少个 token：猜得多收益高，猜错时回退也更多。",

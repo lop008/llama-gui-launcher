@@ -67,7 +67,7 @@ class BatIOMixin:
         if not params:
             QMessageBox.information(self, t('提示'), t('未在文件中识别到任何 llama-server 参数'))
             return
-        applied, warns = self._apply_imported_params(params)
+        applied, warns = self._apply_imported_params(params, src_path=path)
         self.update_preview()
         base = os.path.basename(path)
         if applied == 0:
@@ -82,8 +82,12 @@ class BatIOMixin:
         else:
             self.statusBar().showMessage(msg, 5000)
 
-    def _apply_imported_params(self, params):
-        """把 parse_script 的结果应用到界面控件。返回 (应用项数, 警告列表)。"""
+    def _apply_imported_params(self, params, src_path=""):
+        """把 parse_script 的结果应用到界面控件。返回 (应用项数, 警告列表)。
+
+        src_path：被导入 bat 的磁盘路径，用来解析 --chat-template-file 里
+        的 %~dp0（随附模板文件与 bat 同目录）。
+        """
         kv = {}
         for _frag, name, value in params:
             if name:
@@ -251,6 +255,26 @@ class BatIOMixin:
                         applied += 1
                 except Exception:
                     warns.append(t('模板参数：JSON 解析失败，已跳过'))
+            if "chat_template" in kv:
+                # bat 里内联的模板：quote_bat 把内部引号转义成 \"、% 加倍，反向还原
+                raw = str(kv["chat_template"]).replace("%%", "%").replace('\\"', '"')
+                self.edit_chat_tpl.setPlainText(raw)
+                applied += 1
+            if "chat_template_file" in kv:
+                # 随附模板文件（本启动器导出的一键启动 bat 用它）：
+                # %~dp0 = 被导入 bat 所在目录（parse_script 不会替换无尾 % 的写法）
+                fp = str(kv["chat_template_file"]).strip()
+                if fp.startswith("%~dp0") and src_path:
+                    fp = os.path.join(os.path.dirname(os.path.abspath(src_path)), fp[5:])
+                if fp and os.path.isfile(fp):
+                    try:
+                        with open(fp, encoding="utf-8") as f:
+                            self.edit_chat_tpl.setPlainText(f.read())
+                        applied += 1
+                    except Exception:
+                        warns.append(t('模板文件：读取失败，已跳过'))
+                else:
+                    warns.append(t('模板文件：未找到“{0}”').format(os.path.basename(fp) or fp))
             if "reasoning_budget" in kv:
                 v = _int(kv["reasoning_budget"], t('推理预算'), -1, 1000000)
                 if v is not None:
@@ -280,14 +304,17 @@ class BatIOMixin:
         self.save_config()
         s = self._gather_server_cfg()
         mmproj = self.combo_mmproj.currentData()
-        try:
-            content = build_bat_content(model, mmproj, s, llama_dir, launcher_exe=launcher_exe)
-        except Exception as e:
-            QMessageBox.critical(self, t('错误'), t('生成批处理失败: {0}').format(e))
-            return
         default = os.path.join(self.base_dir, t('{0}-一键启动.bat').format(model_alias(model)))
         path, _ = QFileDialog.getSaveFileName(self, t('导出一键启动批处理'), default, t('批处理文件 (*.bat)'))
         if not path:
+            return
+        # 先问保存路径再生成内容：设置了自定义对话模板时 build_bat_content 会在
+        # bat 同目录写随附 .jinja 文件，用户取消保存就不该留下孤儿文件。
+        try:
+            content = build_bat_content(model, mmproj, s, llama_dir, launcher_exe=launcher_exe,
+                                        bat_dest=path)
+        except Exception as e:
+            QMessageBox.critical(self, t('错误'), t('生成批处理失败: {0}').format(e))
             return
         try:
             with open(path, "w", encoding="utf-8", newline="\r\n") as f:
