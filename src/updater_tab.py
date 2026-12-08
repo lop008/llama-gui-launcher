@@ -251,6 +251,9 @@ class UpdaterTab(QWidget):
         opt.setSpacing(8)
         self.chk_all_files = QCheckBox(t('安装 zip 内全部文件（含工具/示例，默认仅 server+DLL）'))
         opt.addWidget(self.chk_all_files)
+        # v0.7.1：安装范围偏好落盘（setChecked 触发的保存写回同值，无循环）
+        self.chk_all_files.toggled.connect(lambda _=False: self._save_install_pref())
+        self.chk_all_files.setChecked(bool(self._pref("upd_install_all", False)))
         opt.addStretch(1)
         self.badge_local = Badge(t('就绪'), "info")
         opt.addWidget(self.badge_local)
@@ -502,6 +505,14 @@ class UpdaterTab(QWidget):
     def _set_pref(self, key, value):
         try:
             self.mw.cfg.data[key] = value
+        except AttributeError:
+            pass
+
+    def _save_install_pref(self):
+        """v0.7.1：「安装 zip 内全部文件」范围偏好落盘。"""
+        self._set_pref("upd_install_all", bool(self.chk_all_files.isChecked()))
+        try:
+            self.mw.cfg.save()
         except AttributeError:
             pass
 

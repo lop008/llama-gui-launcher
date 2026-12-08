@@ -100,6 +100,12 @@ DEFAULTS = {
     "tab_order": [],
     # 选择模型时自动联网查询 HuggingFace 补充信息
     "hf_query_enabled": False,
+    # 检索偏好（v0.7.1）：下载页匹配方式 / 每页数量 / 排序；搜索关键词保持瞬态
+    "hf_match": 0,
+    "hf_page_size": 50,
+    "hf_sort": 0,
+    # 更新页：安装 zip 内全部文件（含工具/示例）；默认仅 server+DLL
+    "upd_install_all": False,
     # 缩到托盘后显示悬浮小窗（胶囊 + 悬停展开数据卡片）
     "hover_pill": True,
     # 悬浮小窗位置 [x, y]（null = 自动贴屏幕右下角）

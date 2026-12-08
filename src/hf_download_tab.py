@@ -260,6 +260,34 @@ class HFDownloadTab(QWidget):
         self.table_repo.currentItemChanged.connect(self._on_repo_selected)
         btn_browse.clicked.connect(self._browse_dir)
         self.edit_save_dir.textEdited.connect(self._on_save_dir_edited)
+        # v0.7.1：检索偏好落盘（匹配方式 / 每页数量 / 排序）；搜索关键词保持瞬态
+        self.combo_page.currentIndexChanged.connect(
+            lambda _=0: self._save_search_prefs())
+        self.combo_match.currentIndexChanged.connect(
+            lambda _=0: self._save_search_prefs())
+        self.combo_sort.currentIndexChanged.connect(
+            lambda _=0: self._save_search_prefs())
+        # 启动恢复上次偏好（blockSignals 防恢复过程反向触发保存）
+        self.combo_match.blockSignals(True)
+        self.combo_page.blockSignals(True)
+        self.combo_sort.blockSignals(True)
+        try:
+            d = self.mw.cfg.data
+            self.combo_match.setCurrentIndex(max(
+                0, min(self.combo_match.count() - 1,
+                       int(d.get("hf_match", 0) or 0))))
+            pidx = self.combo_page.findData(int(d.get("hf_page_size", 50) or 50))
+            if pidx >= 0:
+                self.combo_page.setCurrentIndex(pidx)
+            sidx = int(d.get("hf_sort", 0) or 0)
+            if 0 <= sidx < self.combo_sort.count():
+                self.combo_sort.setCurrentIndex(sidx)
+        except (AttributeError, TypeError, ValueError):
+            pass
+        finally:
+            self.combo_match.blockSignals(False)
+            self.combo_page.blockSignals(False)
+            self.combo_sort.blockSignals(False)
 
         d = self.downloader
         d.task_started.connect(self._on_task_started)
@@ -403,6 +431,22 @@ class HFDownloadTab(QWidget):
         self.combo_sort.blockSignals(True)
         self.combo_sort.setCurrentIndex(idx)
         self.combo_sort.blockSignals(False)
+        self._save_search_prefs()   # 表头点排序也同步落盘（v0.7.1）
+
+    def _save_search_prefs(self):
+        """v0.7.1：检索偏好落盘（匹配方式 / 每页数量 / 排序）。
+
+        搜索关键词（组织/名称/关键词）与「全选」勾选保持瞬态：前者是临时输入、
+        后者是当次选择状态，落盘反而会在下次启动时误操作。
+        """
+        try:
+            d = self.mw.cfg.data
+            d["hf_match"] = int(self.combo_match.currentIndex())
+            d["hf_page_size"] = int(self.combo_page.currentData() or 50)
+            d["hf_sort"] = int(self.combo_sort.currentIndex())
+            self.mw.cfg.save()
+        except AttributeError:
+            pass
 
     def _on_repo_header_clicked(self, col):
         key = self._REPO_COLS.get(col)

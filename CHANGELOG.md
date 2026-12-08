@@ -2,6 +2,18 @@
 
 All notable changes to LLama 启动器 / LLama Launcher.
 
+## [0.7.1] - 2026-12-09 (pending release; local commit only)
+
+### Improvements
+
+- **Persist search & install-scope preferences** — the download page's match mode
+  (AND/OR), page size and repository sort order, plus the updater's "install all files
+  in the zip" scope, are written to `config.json` on change and restored on startup
+  (keys `hf_match` / `hf_page_size` / `hf_sort` / `upd_install_all`). Sorting via the
+  repo-table header syncs and saves too. Search keywords and the two "select all"
+  checkboxes stay transient by design: they are per-session input / selection state,
+  and persisting them would cause accidental actions on the next launch.
+
 ## [0.7.0] - 2026-12-09
 
 Merges two internal iteration batches (neither released on its own): a custom chat template plus an
