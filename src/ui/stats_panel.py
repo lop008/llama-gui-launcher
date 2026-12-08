@@ -40,6 +40,7 @@ STRIP_H = 84       # 顶栏固定高度基准（100% 字号）
 TILE_MIN_W = 128   # 单块豆腐最小宽度基准
 SPARK_MIN_H = 22   # 迷你曲线高度底线基准（实际高度由布局拉伸吃剩余空间）
 STRIP_BTN_W = 26   # 竖条切换按钮宽度基准
+AUTO_FLIP_MS = 30000  # 数据面板 ⇄ 广告 自动轮换间隔（用户 12-08 定：30 秒）
 TILE_KEYS = ("speed", "gpu", "mem", "temp")
 TITLES = {"speed": t('速度'), "gpu": t('GPU'), "mem": t('内存'), "temp": t('温度')}
 TIPS = {
@@ -101,6 +102,11 @@ class VTextButton(QPushButton):
     def __init__(self, text, parent=None):
         super().__init__("", parent)
         self._lines = [c for c in text if c != " "]
+        # 宽度锁死、高度铺满：竖条要和广告位同高（用户 12-08 定）
+        sp = self.sizePolicy()
+        sp.setHorizontalPolicy(QSizePolicy.Policy.Fixed)
+        sp.setVerticalPolicy(QSizePolicy.Policy.Expanding)
+        self.setSizePolicy(sp)
 
     def paintEvent(self, ev):
         super().paintEvent(ev)
@@ -190,6 +196,13 @@ class StatsPanel(QWidget):
         lay.setSpacing(8)
         # 标题不写（用户 12-08 定：状态统计不用写）；色标语义挂面板 tooltip
         self.setToolTip(t('颜色语义：绿=有效 蓝=运行 橙=紧张 红=危机 紫=报错'))
+        # 竖条切换按钮放左缘，高度铺满（与广告位同高）；30 秒自动轮换，手动切换记住选择
+        self.btn_toggle = VTextButton(t('统计 ⇄ 广告'))
+        self.btn_toggle.setToolTip(
+            t('每 30 秒自动轮换：数据面板 ⇄ 广告；手动切换立即生效并记住选择'))
+        self.btn_toggle.setFixedWidth(ui_min(STRIP_BTN_W))
+        self.btn_toggle.clicked.connect(self._toggle_mode)
+        lay.addWidget(self.btn_toggle, 0)
 
         self.tiles_box = QWidget()
         tl = QHBoxLayout(self.tiles_box)
@@ -220,25 +233,25 @@ class StatsPanel(QWidget):
                 "background:#0a1322; color:#2f5a75; border:1px dashed #1d4f7a; font-size:12px;")
         lay.addWidget(self.label_ad, 1)
 
-        self.btn_toggle = VTextButton(t('统计 ⇄ 广告'))
-        self.btn_toggle.setToolTip(t('在广告与状态统计之间切换；选择会被记住'))
-        self.btn_toggle.setFixedWidth(ui_min(STRIP_BTN_W))
-        self.btn_toggle.clicked.connect(self._toggle_mode)
-        lay.addWidget(self.btn_toggle, 0, Qt.AlignmentFlag.AlignVCenter)
-
         self._timer = QTimer(self)
         self._timer.timeout.connect(self._tick)
+        # 30 秒自动轮换（数据面板 ⇄ 广告）；手动切换不靠它，但会重置它的计时
+        self._auto = QTimer(self)
+        self._auto.timeout.connect(self._auto_flip)
         self._mode = "stats"
         self._apply_mode(str((cfg.data or {}).get("side_panel_mode") or "stats"))
 
     # ------------------------------------------------------------ 采样
     def start(self):
-        if self._mode == "stats":
-            self._timer.start(2000)
+        # 采样永不因广告模式暂停：用户 12-08 定「数据面板的数据要一直统计」，
+        # 广告显示期间环缓冲照常进点，切回时曲线是连续的。
+        self._timer.start(2000)
+        self._auto.start(AUTO_FLIP_MS)
         self._refresh_cpu_temp()
 
     def stop(self):
         self._timer.stop()
+        self._auto.stop()
 
     def _tick(self):
         self._tick_n += 1
@@ -401,11 +414,10 @@ class StatsPanel(QWidget):
         self._mode = "ad" if mode == "ad" else "stats"
         self.tiles_box.setVisible(self._mode == "stats")
         self.label_ad.setVisible(self._mode == "ad")
-        if self._mode == "stats":
-            if not self._timer.isActive():
-                self._timer.start(2000)
-        else:
-            self._timer.stop()
+
+    def _auto_flip(self):
+        """30 秒自动轮换。不写 config：只有手动切换才记住选择。"""
+        self._apply_mode("ad" if self._mode == "stats" else "stats")
 
     def _toggle_mode(self):
         self._apply_mode("ad" if self._mode == "stats" else "stats")
@@ -413,6 +425,7 @@ class StatsPanel(QWidget):
             self._cfg.data["side_panel_mode"] = self._mode
         if self._on_mode_change:
             self._on_mode_change()
+        self._auto.start(AUTO_FLIP_MS)   # 手动切换后重新计 30 秒
 
     def mode(self):
         return self._mode
