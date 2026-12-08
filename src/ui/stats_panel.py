@@ -32,9 +32,9 @@ CREATE_NO_WINDOW = 0x08000000
 COLORS = {"green": "#3ddc84", "blue": "#4da3ff", "orange": "#f5a623",
           "red": "#ff5252", "purple": "#b06fff"}
 
-# nvidia-smi 一次查询拿全面板要的 GPU 指标（与 SystemMonitor 的查询错开字段）
-SMI_FIELDS = ("utilization.gpu,memory.used,memory.total,"
-              "temperature.gpu,power.draw,power.limit")
+# nvidia-smi 一次查询拿全面板要的 GPU 指标（与 SystemMonitor 的查询错开字段）。
+# 只采算力负载 / 显存 / 温度：功率不统计（用户 12-08 定：GPU 负载统计算力负载，不用统计功率）
+SMI_FIELDS = ("utilization.gpu,memory.used,memory.total,temperature.gpu")
 
 STRIP_H = 84       # 顶栏固定高度基准（100% 字号）
 TILE_MIN_W = 128   # 单块豆腐最小宽度基准
@@ -233,26 +233,24 @@ class StatsPanel(QWidget):
                 capture_output=True, text=True, timeout=6,
                 errors="replace", creationflags=CREATE_NO_WINDOW)
             if r.returncode == 0 and r.stdout.strip():
-                util = mem_u = mem_t = temp = power = plimit = 0
+                util = mem_u = mem_t = temp = 0
                 got = False
                 for line in r.stdout.strip().splitlines():
                     p = [x.strip() for x in line.split(",")]
-                    if len(p) < 6:
+                    if len(p) < 4:
                         continue
                     try:
                         util = max(util, int(float(p[0])))
                         mem_u += int(float(p[1]))
                         mem_t += int(float(p[2]))
                         temp = max(temp, float(p[3]))
-                        power += float(p[4])
-                        plimit += float(p[5])
                         got = True
                     except ValueError:
                         continue
                 if got:
                     d["gpu_ok"] = True
                     d["smi"] = {"util": util, "mem_u": mem_u, "mem_t": mem_t,
-                                "temp": temp, "power": power, "plimit": plimit}
+                                "temp": temp}
         except Exception:
             pass
         d["ram_pct"] = None
