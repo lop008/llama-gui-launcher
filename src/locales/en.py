@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 STRINGS = {
+    "第一行当前输出（实时）、第二行输出总量、第三行当前输入（预填充实时速率，无则上次请求均速）、第四行输入总量；总量是本次会话总量：模型打开后起算、模型停止后清零。": "Row 1 current output (live), row 2 output total, row 3 current input (live prefill rate, else last request's average), row 4 input total; totals cover this session: counted from model start, cleared when it stops.",
     "当前输出": "Current out",
     "输出总量": "Output total",
     "当前输入": "Current in",
     "输入总量": "Input total",
-    "第一行当前输出（实时）、第二行输出总量、第三行当前输入（预填充实时速率，无则上次请求均速）、第四行输入总量；总量按当日运行日志累计。": "Row 1 current output (live), row 2 output total, row 3 current input (live prefill rate, else last request's average), row 4 input total; totals accumulate from today's run log.",
     "{0:.0f} % · 算力 {1:.0f} %": "{0:.0f} % · load {1:.0f} %",
     "每 30 秒自动轮换：数据面板 ⇄ 广告；手动切换立即生效并记住选择": "Auto-rotates every 30 s between the data panel and the ad; manual switching takes effect immediately and is remembered",
     "颜色语义：绿=有效 蓝=运行 橙=紧张 红=危机 紫=报错": "Color semantics: green = OK, blue = running, orange = strained, red = critical, purple = error",

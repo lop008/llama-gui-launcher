@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 STRINGS = {
+    "第一行当前输出（实时）、第二行输出总量、第三行当前输入（预填充实时速率，无则上次请求均速）、第四行输入总量；总量是本次会话总量：模型打开后起算、模型停止后清零。": "Fila 1 salida actual (en vivo), fila 2 total de salida, fila 3 entrada actual (velocidad de prefill en vivo, si no el promedio del último request), fila 4 total de entrada; los totales son de esta sesión: se cuentan desde el inicio del modelo y se limpian al pararlo.",
     "当前输出": "Salida actual",
     "输出总量": "Total de salida",
     "当前输入": "Entrada actual",
     "输入总量": "Total de entrada",
-    "第一行当前输出（实时）、第二行输出总量、第三行当前输入（预填充实时速率，无则上次请求均速）、第四行输入总量；总量按当日运行日志累计。": "Fila 1 salida actual (en vivo), fila 2 total de salida, fila 3 entrada actual (velocidad de prefill en vivo, si no el promedio del último request), fila 4 total de entrada; los totales acumulan desde el registro de hoy.",
     "{0:.0f} % · 算力 {1:.0f} %": "{0:.0f} % · carga {1:.0f} %",
     "每 30 秒自动轮换：数据面板 ⇄ 广告；手动切换立即生效并记住选择": "Rota automáticamente cada 30 s entre el panel de datos y el anuncio; el cambio manual se aplica al instante y se recuerda",
     "颜色语义：绿=有效 蓝=运行 橙=紧张 红=危机 紫=报错": "Semántica de color: verde = OK, azul = en ejecución, naranja = tensión, rojo = crítico, morado = error",
