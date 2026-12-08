@@ -394,53 +394,6 @@ class LayoutBasicMixin:
               '不会自动下载。可在「关于 → 检查启动器更新…」里手动升级。'))
         grid.addWidget(self.check_launcher_update, 4, 4, 1, 4)
 
-        # ---- 第 5 行：MoE 专家卸载（解决 -ngl all 把全部专家塞进显存）----
-        grid.addWidget(QLabel(t('MoE 专家:')), 5, 0)
-        self.combo_moe = QComboBox()
-        self.combo_moe.addItem(t('不额外处理（-ngl 决定）'), "off")
-        self.combo_moe.addItem(t('全部放 CPU（--cpu-moe）'), "cpu")
-        self.combo_moe.addItem(t('前 N 层放 CPU（--n-cpu-moe）'), "n")
-        self.combo_moe.setToolTip(
-            t('MoE 模型的专家权重默认跟着 -ngl 一起进显存。\n'
-              '显存不够时：全部放 CPU = --cpu-moe（最省显存、最慢）；\n'
-              '前 N 层放 CPU = --n-cpu-moe N（MoE 最常用，按显存试 N）。\n'
-              '稠密模型此设置无效。'))
-        grid.addWidget(self.combo_moe, 5, 1)
-        grid.addWidget(QLabel(t('专家层数 N:')), 5, 2)
-        self.spin_moe_layers = QSpinBox()
-        self.spin_moe_layers.setRange(0, 512)
-        self.spin_moe_layers.setValue(0)
-        self.spin_moe_layers.setSpecialValueText(t('0 = 不启用'))
-        self.spin_moe_layers.setToolTip(
-            t('--n-cpu-moe N：把前 N 层的专家权重放 CPU，其余层仍在 GPU。\n'
-              '从 1 开始逐层加，直到显存够用；N 越大越省显存、越慢。'))
-        grid.addWidget(self.spin_moe_layers, 5, 3)
-        grid.addWidget(QLabel(t('专家缓存(MiB):')), 5, 4)
-        self.spin_moe_cache = QSpinBox()
-        self.spin_moe_cache.setRange(0, 65536)
-        self.spin_moe_cache.setValue(0)
-        self.spin_moe_cache.setSpecialValueText(t('0 = 不设置'))
-        self.spin_moe_cache.setToolTip(
-            t('--moe-cache-mib N：CPU 专家权重的 GPU 缓存大小。\n'
-              '0 = 不传该参数；显存有富余时可设 256~2048 提升 MoE 速度。'))
-        grid.addWidget(self.spin_moe_cache, 5, 5)
-        grid.addWidget(QLabel(t('卸载预设:')), 5, 6)
-        # 档位是「目标」，不是显存×内存的静态组合表：同一档在不同模型、不同显存下算出的
-        # N 完全不同，所以交给 moe_advisor 按每层专家的真实字节数现算，下一行把过程摆出来。
-        self.combo_moe_preset = QComboBox()
-        self.combo_moe_preset.addItem(t('（手动设置，不套用）'), "")
-        for _p in MOE_PRESETS:
-            self.combo_moe_preset.addItem(_p["label"], _p["key"])
-        self.combo_moe_preset.setToolTip(
-            t('选一个目标，启动器按本机显存/内存 + 这个模型每层专家的实际大小，\n'
-              '算出该卸载几层（--n-cpu-moe N）与专家缓存（--moe-cache-mib）。\n'
-              '换模型或改上下文长度后再选一次即可重算；下一行写明计算过程。'))
-        grid.addWidget(self.combo_moe_preset, 5, 7)
-        self.label_moe_hint = QLabel(t('MoE 模型显存不足时优先用「前 N 层放 CPU」'))
-        self.label_moe_hint.setStyleSheet("color: #8a8a8a;")
-        self.label_moe_hint.setWordWrap(True)
-        grid.addWidget(self.label_moe_hint, 6, 0, 1, 8)
-
         # ---- 第 7/8 行：自定义对话模板 + 附加参数（v0.6.9）----
         # 两个都是「兜底通道」：模板救模型没带模板/模板坏了的急，附加参数覆盖
         # 界面还没收录的所有 llama.cpp 参数。多行文本框独占整行宽度。
@@ -537,12 +490,61 @@ class LayoutBasicMixin:
             t('卸载到 GPU 显存中的层数（-ngl）。\nall = 尽可能全部放入显存；auto = 自动判断；0 = 纯 CPU 运行；也可填具体层数。\n与多显卡部署不冲突：ngl 决定总共卸载多少层，\n-ts/-sm（多显卡区）再决定这些层如何在多张卡之间分配。'))
         self._gen_grid.addWidget(self.combo_ngl, 2, 5)
 
-        # 第 2 行末尾：微批（-ub）。它和「批大小」不是一回事：
+        # ---- 第 3 行：MoE 专家卸载（12-09 用户要求从「高级参数」移入「生成参数」）----
+        # 解决 -ngl all 把全部专家塞进显存；与生成参数同区便于对照显存预算调档
+        self._gen_grid.addWidget(QLabel(t('MoE 专家:')), 3, 0)
+        self.combo_moe = QComboBox()
+        self.combo_moe.addItem(t('不额外处理（-ngl 决定）'), "off")
+        self.combo_moe.addItem(t('全部放 CPU（--cpu-moe）'), "cpu")
+        self.combo_moe.addItem(t('前 N 层放 CPU（--n-cpu-moe）'), "n")
+        self.combo_moe.setToolTip(
+            t('MoE 模型的专家权重默认跟着 -ngl 一起进显存。\n'
+              '显存不够时：全部放 CPU = --cpu-moe（最省显存、最慢）；\n'
+              '前 N 层放 CPU = --n-cpu-moe N（MoE 最常用，按显存试 N）。\n'
+              '稠密模型此设置无效。'))
+        self._gen_grid.addWidget(self.combo_moe, 3, 1)
+        self._gen_grid.addWidget(QLabel(t('专家层数 N:')), 3, 2)
+        self.spin_moe_layers = QSpinBox()
+        self.spin_moe_layers.setRange(0, 512)
+        self.spin_moe_layers.setValue(0)
+        self.spin_moe_layers.setSpecialValueText(t('0 = 不启用'))
+        self.spin_moe_layers.setToolTip(
+            t('--n-cpu-moe N：把前 N 层的专家权重放 CPU，其余层仍在 GPU。\n'
+              '从 1 开始逐层加，直到显存够用；N 越大越省显存、越慢。'))
+        self._gen_grid.addWidget(self.spin_moe_layers, 3, 3)
+        self._gen_grid.addWidget(QLabel(t('专家缓存(MiB):')), 3, 4)
+        self.spin_moe_cache = QSpinBox()
+        self.spin_moe_cache.setRange(0, 65536)
+        self.spin_moe_cache.setValue(0)
+        self.spin_moe_cache.setSpecialValueText(t('0 = 不设置'))
+        self.spin_moe_cache.setToolTip(
+            t('--moe-cache-mib N：CPU 专家权重的 GPU 缓存大小。\n'
+              '0 = 不传该参数；显存有富余时可设 256~2048 提升 MoE 速度。'))
+        self._gen_grid.addWidget(self.spin_moe_cache, 3, 5)
+        self._gen_grid.addWidget(QLabel(t('卸载预设:')), 3, 6)
+        # 档位是「目标」，不是显存×内存的静态组合表：同一档在不同模型、不同显存下算出的
+        # N 完全不同，所以交给 moe_advisor 按每层专家的真实字节数现算，提示行把过程摆出来。
+        self.combo_moe_preset = QComboBox()
+        self.combo_moe_preset.addItem(t('（手动设置，不套用）'), "")
+        for _p in MOE_PRESETS:
+            self.combo_moe_preset.addItem(_p["label"], _p["key"])
+        self.combo_moe_preset.setToolTip(
+            t('选一个目标，启动器按本机显存/内存 + 这个模型每层专家的实际大小，\n'
+              '算出该卸载几层（--n-cpu-moe N）与专家缓存（--moe-cache-mib）。\n'
+              '换模型或改上下文长度后再选一次即可重算；提示行写明计算过程。'))
+        self._gen_grid.addWidget(self.combo_moe_preset, 3, 7)
+        self.label_moe_hint = QLabel(t('MoE 模型显存不足时优先用「前 N 层放 CPU」'))
+        self.label_moe_hint.setStyleSheet("color: #8a8a8a;")
+        self.label_moe_hint.setWordWrap(True)
+        self._gen_grid.addWidget(self.label_moe_hint, 4, 2, 1, 6)
+
+        # 第 4 行：微批（-ub）。它和「批大小」不是一回事：
+        #   （12-09 用户要求下移一行：给 MoE 行让位）
         #   -b   是逻辑批（一次处理多少个 token 组成一批）
         #   -ub  是**物理微批**：一次真正进 GPU 计算的 token 数上限
         # 关掉 Flash Attention 时，注意力分数矩阵按 ub × 上下文 物化，
         # 这是「小模型 + 大 batch 也炸显存」的主要来源（见显存预估里的「批处理峰值」）。
-        self._gen_grid.addWidget(QLabel(t('微批(-ub):')), 3, 0)
+        self._gen_grid.addWidget(QLabel(t('微批(-ub):')), 4, 0)
         self.spin_ub = NumberCombo(1, 8192, [
             ("64", 64), ("128", 128), ("256", 256), ("512", 512),
             ("1024", 1024), ("2048", 2048),
@@ -554,7 +556,7 @@ class LayoutBasicMixin:
               '注意力分数矩阵按 微批 × 上下文长度 分配显存，微批越大、上下文越长，峰值越高。\n'
               '长上下文（≥32K）建议保持 256~512；调成 2048 这类值容易在启动时报显存分配失败。\n'
               '不会超过「批大小(-b)」：超过时按批大小下发。'))
-        self._gen_grid.addWidget(self.spin_ub, 3, 1)
+        self._gen_grid.addWidget(self.spin_ub, 4, 1)
 
         # ---- KV 缓存 K/V：从「高级参数」移入「生成参数」----
         self.combo_kvc_k = QComboBox()
