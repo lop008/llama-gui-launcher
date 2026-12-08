@@ -9,7 +9,7 @@ DEFAULTS = {
     "language": "auto",
     # 界面字号缩放倍数（Ctrl+滚轮调，0.8~1.8；1.0=主题出厂默认，不改默认字号本身）
     "ui_scale": 1.0,
-    # 顶栏右侧面板模式（广告位改造 v0.6.10）：stats=状态统计豆腐块 / ad=原广告图
+    # 顶栏右侧面板模式（广告位改造 v0.7.0）：stats=状态统计豆腐块 / ad=原广告图
     "side_panel_mode": "stats",
     "llama_dir": "",
     "launcher_exe": "",
@@ -68,9 +68,9 @@ DEFAULTS = {
         "reasoning_mode": "auto",
         "reasoning_effort": "",
         "reasoning_budget": -1,
-        # 自定义对话模板（v0.6.9）：非空 = 原样以 --chat-template 下发（模型没带模板/模板坏了救急）
+        # 自定义对话模板（v0.7.0）：非空 = 原样以 --chat-template 下发（模型没带模板/模板坏了救急）
         "chat_template": "",
-        # 自定义附加参数（v0.6.9 兜底）：原样追加到启动命令末尾，覆盖界面未收录的参数
+        # 自定义附加参数（v0.7.0 兜底）：原样追加到启动命令末尾，覆盖界面未收录的参数
         "extra_args": "",
         "slots": -1,
         "temp": 0.8,

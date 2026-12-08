@@ -3,7 +3,7 @@
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
+    QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
     QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget,
 )
 from ..cmd_builder import KV_CACHE_TYPES, SPLIT_MODES
@@ -11,14 +11,18 @@ from ..i18n import t
 from ..moe_advisor import PRESETS as MOE_PRESETS
 from ..presets import PRESETS, SAMPLING_PRESETS
 from .kit import NumberCombo
+from .widgets import CollapsibleBox
 
 
 class LayoutBasicMixin:
 
     def _build_basic(self, lay):
         # ---- A4: 「生成参数」分组（先创建；控件由 basic/advanced 两处添加进来）----
-        self.group_gen = QGroupBox(t('生成参数'))
-        self._gen_grid = QGridLayout(self.group_gen)
+        # v0.7.0 用户要求：生成参数区可折叠，与基本/高级/多显卡同款折叠交互。
+        # 默认展开保持旧行为；属性名沿用 group_gen，测试与外部引用零改动。
+        self.group_gen = CollapsibleBox(t('生成参数'))
+        self._gen_grid = QGridLayout()
+        self.group_gen.layout().addLayout(self._gen_grid)
         self._gen_grid.setContentsMargins(8, 2, 8, 6)
         self._gen_grid.setHorizontalSpacing(10)
         self._gen_grid.setVerticalSpacing(6)
@@ -394,7 +398,7 @@ class LayoutBasicMixin:
               '不会自动下载。可在「关于 → 检查启动器更新…」里手动升级。'))
         grid.addWidget(self.check_launcher_update, 4, 4, 1, 4)
 
-        # ---- 第 7/8 行：自定义对话模板 + 附加参数（v0.6.9）----
+        # ---- 第 7/8 行：自定义对话模板 + 附加参数（v0.7.0）----
         # 两个都是「兜底通道」：模板救模型没带模板/模板坏了的急，附加参数覆盖
         # 界面还没收录的所有 llama.cpp 参数。多行文本框独占整行宽度。
         grid.addWidget(QLabel(t('自定义对话模板:')), 7, 0, 1, 8)

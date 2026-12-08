@@ -144,7 +144,7 @@ class Tile(QFrame):
         self.table = table
         self._state = "green"
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(8, 6, 8, 6)
+        lay.setContentsMargins(6, 6, 6, 6)
         lay.setSpacing(3)
         if table:
             self.row_vals = []
@@ -173,6 +173,8 @@ class Tile(QFrame):
             self.main_lab = QLabel("—")
             f = self.main_lab.font()
             f.setBold(True)
+            # 12-09：主数字小一号——块宽约 138px，原字号下「21.5/24.0 GB」右缘裁切
+            f.setPointSizeF(max(8.0, f.pointSizeF() - 1))
             self.main_lab.setFont(f)
             row1.addWidget(self.main_lab)
             self.dot = QLabel()
@@ -257,10 +259,15 @@ class StatsPanel(QWidget):
         self.tiles_box = QWidget()
         tl = QHBoxLayout(self.tiles_box)
         tl.setContentsMargins(0, 0, 0, 0)
-        tl.setSpacing(8)
+        tl.setSpacing(5)
         self.tiles = {}
         for key in TILE_KEYS:
             tile = Tile(key, table=(key == "speed"))
+            if key == "temp":
+                # 温度块（用户 12-09 九轮）：无主数字；第二行一行写
+                # 「GPU: x°, CPU: y°」——主数字隐藏、副行升为值行
+                tile.main_lab.setVisible(False)
+                tile.sub_lab.setObjectName("")
             tile.setToolTip(TIPS[key])
             self.tiles[key] = tile
             tl.addWidget(tile, 1)
@@ -498,7 +505,7 @@ class StatsPanel(QWidget):
             st = worst([classify("gpu_load", util, True),
                         classify("vram_pct", pct, True)])
             self.tiles["gpu"].apply(
-                "%.1f/%.1f GB" % (smi["mem_u"] / 1024.0, smi["mem_t"] / 1024.0),
+                "%.1f/%.0f GB" % (smi["mem_u"] / 1024.0, smi["mem_t"] / 1024.0),
                 t('{0:.0f} % · 算力 {1:.0f} %').format(pct, util),
                 st, [(self._rings["gpu"].values(), COLORS[st])])
         else:
@@ -511,12 +518,13 @@ class StatsPanel(QWidget):
         else:
             st = classify("ram_pct", rp)
             self.tiles["mem"].apply(
-                "%.1f/%.1f GB" % (d.get("ram_used_gb", 0.0),
+                "%.1f/%.0f GB" % (d.get("ram_used_gb", 0.0),
                                   d.get("ram_total_gb", 0.0)),
                 t('占比 {0:.0f} %').format(rp),
                 st, [(self._rings["mem"].values(), COLORS[st])])
-        # 4) 温度：主行 CPU、第二行 GPU（带色标注当图例）；双曲线绿=CPU 蓝=GPU
-        #    共用同一刻度；CPU 缺失不连坐变紫
+        # 4) 温度：无主数字；第二行一行写「GPU: x°, CPU: y°」（用户 12-09 九轮纠正：
+        #    此前主行放大 CPU、副行只放 GPU 是改错了）；双曲线绿=CPU 蓝=GPU 共用刻度；
+        #    CPU 缺失不连坐变紫，缺哪个就少写哪段
         gt = smi.get("temp") if smi else None
         ct = d.get("cpu_temp")
         self._rings["temp_cpu"].push(ct)
@@ -524,16 +532,18 @@ class StatsPanel(QWidget):
         states = [classify("gpu_temp", gt, gt is not None)]
         if ct is not None:
             states.append(classify("cpu_temp", ct, True))
-        gpu_txt = t('GPU {0:.0f} ℃').format(gt) if gt is not None else t('GPU —')
+        parts = []
+        if gt is not None:
+            parts.append('<span style="color:%s">GPU: %.0f°</span>'
+                         % (COLORS["blue"], gt))
+        if ct is not None:
+            parts.append('<span style="color:%s">CPU: %.0f°</span>'
+                         % (COLORS["green"], ct))
         self.tiles["temp"].apply(
-            ("%.0f ℃" % ct) if ct is not None else "—",
-            '<span style="color:%s">%s</span>' % (COLORS["blue"], gpu_txt),
+            "", ", ".join(parts) if parts else "—",
             worst(states),
             [(self._rings["temp_cpu"].values(), COLORS["green"]),
              (self._rings["temp"].values(), COLORS["blue"])])
-        # 主行绿色 = CPU（对应绿线）：CPU 温度全块只写一遍（用户 12-08 八轮）
-        self.tiles["temp"].main_lab.setStyleSheet(
-            "color:%s" % COLORS["green"] if ct is not None else "")
 
     # ------------------------------------------------------------ 模式 / 布局
     def _apply_mode(self, mode):

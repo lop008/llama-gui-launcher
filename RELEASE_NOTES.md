@@ -1,6 +1,91 @@
 # LLama 启动器 发布说明 / Release Notes
 
-> 最新版本 / Latest release: **v0.6.8** · 发布日期 / Released: 2026-12-05
+> 最新版本 / Latest release: **v0.7.0** · 发布日期 / Released: 2026-12-09
+
+---
+
+# LLama 启动器 v0.7.0 发布说明 / Release Notes
+
+> 📊 **状态统计面板**：广告位变成实时监控面板——横排豆腐块 + 迷你曲线 + 五色状态点，
+> 30 秒与广告自动轮换，采样永不停止。
+> 🧩 **自定义对话模板 + 附加参数兜底框**：模板缺失/损坏救急；一个框覆盖界面未收录的全部参数。
+> 🚚 **MoE 专家卸载移入生成参数**、微批下移一行；Qwen4-35B-A3B 全链实测、39 个参数零冲突。
+
+## English
+
+### Highlights
+
+- **Custom chat template (`--chat-template`)** — a multi-line box in the advanced parameters that
+  overrides the model's built-in Jinja template when the model ships without one or its template is
+  broken. On `.bat` export the template is written next to the batch as
+  `<alias>_chat_template.jinja` and referenced with `--chat-template-file`; importing such a `.bat`
+  restores it into the box.
+- **Custom extra-arguments fallback box** — one box for every llama.cpp flag the interface does not
+  cover yet, appended verbatim to the launch command and included in preview / bat export / bat
+  import. Unbalanced quotes make the whole box be ignored rather than sending half a token.
+- **Status stats panel (ad-slot rework)** — horizontal tiles (speed / GPU / memory / temperature)
+  with mini sparklines and a five-colour status dot (green = OK, blue = running, orange = strained,
+  red = critical, purple = error). Speed tile: current output, session output total, current input,
+  session input total (totals start at server start, clear at stop). Temperature tile: two curves
+  (green = CPU, blue = GPU) on a shared scale, both readings on one line (`GPU: 42°, CPU: 38°`).
+  Left-edge icon button toggles ad ⇄ stats; auto-rotate every 30 s; sampling never pauses while
+  the ad shows.
+- **MoE expert offload moved into the generation-parameters group**, beside the VRAM budget it
+  depends on; micro-batch (`-ub`) moved down one row. The generation-parameters group is now a
+  collapsible box (same toggle as the other groups), expanded by default.
+
+### Improvements
+
+- **Qwen4 verified end to end on a real Qwen4-35B-A3B** — `qwen4exp` arch, embedded MTP (one nextn
+  layer), external MTP-head pairing, engine `draft-mtp` and thinking controls all light up.
+- **Every emitted flag cross-checked against llama.cpp build 12977** — 39 flags, zero conflicts.
+- **Locale tables synced to 1237 keys** in all seven languages (two drift fixes caught by the
+  release validator).
+
+### Fixes
+
+- **Status panel freeze** — a missing reference killed the sampling thread and froze the panel on
+  "—"; the reference is stored and the thread is exception-proof now.
+- **No orphan template files** when a bat export is cancelled: the save path is asked before the
+  sidecar template is generated.
+
+## 中文
+
+### 重点
+
+- **自定义对话模板（`--chat-template`）**：高级参数多行文本框，模型没带模板或模板坏了时整段覆盖；
+  导出 `.bat` 时模板写成 bat 同目录的随附 `<别名>_chat_template.jinja` 并以 `--chat-template-file`
+  引用（cmd.exe 承载不了内联多行模板）；导入这种 `.bat` 能还原回文本框。
+- **自定义附加参数兜底框**：界面还没收录的 llama.cpp 参数都写这里，按 shell 规则拆分后原样追加到
+  启动命令末尾，纳入命令预览 / 导出 bat / 导入回显；引号不配对整段忽略，不传半截参数。
+- **状态统计面板（广告位改造）**：横排豆腐块（速度 / GPU / 内存 / 温度）+ 迷你曲线 + 五色状态点
+  （绿=有效 蓝=运行 橙=紧张 红=危机 紫=报错）。速度块四行表：当前输出 / 本次输出总量 / 当前输入 /
+  本次输入总量——总量模型打开起算、停止清零；温度块双曲线（绿=CPU 蓝=GPU）共用刻度、第二行一行写
+  「GPU: x°, CPU: y°」。左缘小图标按钮切换广告 ⇄ 统计，30 秒自动轮换，广告期间采样不停。
+- **MoE 专家卸载移入「生成参数」**，与它依赖的显存预算同区；微批（-ub）下移一行让位；生成参数组
+  改为可折叠盒（与其它分组同款折叠交互），默认展开。
+
+### 改进
+
+- **Qwen4-35B-A3B 全链实测**：架构 `qwen4exp`、内嵌 MTP（1 层 nextn）、外部 mtp 头配套、引擎认
+  `draft-mtp`、思考控件开放，全绿；MoE 专家数供卸载 advisor 使用。
+- **全部下发参数与 llama.cpp build 12977 比对**：39 个 flag 零冲突。
+- **七张语言表同步到 1237 键**（发版校验器抓出并修掉两处漂移）。
+
+### 修复
+
+- **状态统计面板冻结**：采样线程因漏存引用死掉、面板永远停「—」；引用已补存、线程加保险。
+- **导出 bat 取消不再留孤儿模板文件**：先问保存路径，再生成内容与随附模板。
+
+## 下载 / Downloads
+
+| 资产 | 说明 |
+|------|------|
+| `LLama-Launcher-v0.7.0-win-x64.zip` | 单文件版（x64），解压后双击 LLama-Launcher.exe |
+| `LLama-Launcher-v0.7.0-win-x64-portable.zip` | 便携版（x64），解压即用 |
+| `LLama-Launcher-v0.7.0-win-arm64.zip` | 单文件版（ARM64，骁龙本 / Windows on ARM），解压后双击 |
+| `LLama-Launcher-v0.7.0-win-arm64-portable.zip` | 便携版（ARM64），解压即用 |
+| `Arm64.bat` | ARM64 一键启动脚本，与 exe 同目录双击即可（优先 arm64） |
 
 ---
 

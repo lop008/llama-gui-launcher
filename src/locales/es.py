@@ -1183,7 +1183,7 @@ STRINGS = {
     "自动（按本机显存推荐）": "Auto (recomendado según la VRAM del equipo)",
     "读不出模型文件里的专家权重分布，无法计算（请先在界面上选好主模型）": "No se puede leer la distribución de pesos de experto del archivo del modelo, no se puede calcular (elige primero el modelo principal en la interfaz)",
     "还没取到显存总量，正在后台用 nvidia-smi 查询，查好后会自动重算这一次预设": "Aún no se conoce la VRAM total: se consulta con nvidia-smi en segundo plano; este predeterminado se recalculará al obtenerla",
-    "选一个目标，启动器按本机显存/内存 + 这个模型每层专家的实际大小，\n算出该卸载几层（--n-cpu-moe N）与专家缓存（--moe-cache-mib）。\n换模型或改上下文长度后再选一次即可重算；下一行写明计算过程。": "Elige un objetivo y el lanzador calcula cuántos bloques descargar (--n-cpu-moe N) y el caché de expertos (--moe-cache-mib) según tu VRAM/RAM y el tamaño real de expertos por bloque de este modelo.\nTras cambiar el modelo o la longitud de contexto, vuelve a elegirlo; la línea siguiente muestra el cálculo.",
+    "选一个目标，启动器按本机显存/内存 + 这个模型每层专家的实际大小，\n算出该卸载几层（--n-cpu-moe N）与专家缓存（--moe-cache-mib）。\n换模型或改上下文长度后再选一次即可重算；提示行写明计算过程。": "Elige un objetivo y el lanzador calcula cuántos bloques descargar (--n-cpu-moe N) y el caché de expertos (--moe-cache-mib) según tu VRAM/RAM y el tamaño real de expertos por bloque de este modelo.\nTras cambiar el modelo o la longitud de contexto, vuelve a elegirlo; la línea siguiente muestra el cálculo.",
     "逻辑批大小（-b），影响 prompt 处理速度。默认 2048 即可。\n下拉里是常用档位，也可以直接敲任意数字；\n调大可加快长提示词的预处理，但更占显存/内存。": "Tamaño de lote lógico (-b), afecta la velocidad al procesar prompts. Con el 2048 por defecto basta.\nEl desplegable trae valores comunes, pero puedes escribir cualquier número.\nSubirlo acelera prompts largos pero consume más VRAM/RAM.",
     "长上下文优先（给 KV 留足空间）": "Contexto largo primero (deja sitio para el KV)",
     "（手动设置，不套用）": "(ajuste manual, no se aplica nada)",
