@@ -54,12 +54,15 @@ TIPS = {
 
 
 class SparkLine(QWidget):
-    """迷你曲线：把最近 N 个采样画成一条折线，颜色 = 所在豆腐块的状态色。"""
+    """迷你曲线：多条折线共用同一纵向刻度（互相可比），颜色逐线指定。
+
+    单线豆腐块传一条（取值, 状态色）；温度块传两条：绿=CPU、蓝=GPU
+    （用户 12-08 定）。空序列不画；缺源的线自然缺席。
+    """
 
     def __init__(self, parent=None):
         super().__init__(parent)
-        self._vals = []
-        self._color = COLORS["green"]
+        self._series = []
         sp = self.sizePolicy()
         sp.setHorizontalPolicy(QSizePolicy.Policy.Expanding)
         sp.setVerticalPolicy(QSizePolicy.Policy.Expanding)
@@ -67,28 +70,35 @@ class SparkLine(QWidget):
         self.setMinimumHeight(ui_min(SPARK_MIN_H))
 
     def set_data(self, vals, color):
-        self._vals = list(vals)
-        self._color = color
+        self.set_series([(vals, color)])
+
+    def set_series(self, series):
+        self._series = [(list(v), c) for v, c in series]
         self.update()
+
+    def series_count(self):
+        return len(self._series)
 
     def paintEvent(self, ev):
         super().paintEvent(ev)
-        vals = self._vals
         w, h = self.width(), self.height()
-        if len(vals) < 2 or w <= 4 or h <= 2:
+        drawn = [s for s in self._series if len(s[0]) >= 2]
+        if w <= 4 or h <= 2 or not drawn:
             return
-        lo, hi = min(vals), max(vals)
+        allv = [v for vals, _ in drawn for v in vals]
+        lo, hi = min(allv), max(allv)
         span = (hi - lo) or 1.0
-        n = len(vals)
-        poly = QPolygonF()
-        for i, v in enumerate(vals):
-            x = 1.0 + (w - 2.0) * i / (n - 1)
-            y = h - 1.0 - (h - 2.0) * (v - lo) / span
-            poly.append(QPointF(x, y))
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        p.setPen(QPen(QColor(self._color), 1.4))
-        p.drawPolyline(poly)
+        for vals, color in drawn:
+            n = len(vals)
+            poly = QPolygonF()
+            for i, v in enumerate(vals):
+                x = 1.0 + (w - 2.0) * i / (n - 1)
+                y = h - 1.0 - (h - 2.0) * (v - lo) / span
+                poly.append(QPointF(x, y))
+            p.setPen(QPen(QColor(color), 1.4))
+            p.drawPolyline(poly)
 
 
 class ToggleIconButton(QPushButton):
@@ -154,12 +164,13 @@ class Tile(QFrame):
         self.dot.setStyleSheet(
             "background:%s; border-radius:4px;" % COLORS[self._state])
 
-    def apply(self, main, sub, state, ring_vals):
+    def apply(self, main, sub, state, series):
+        """series: [(取值列表, 颜色), ...]；单线块传一条状态色线。"""
         self.main_lab.setText(main)
         self.sub_lab.setText(sub)
         self._state = state
         self._apply_state()
-        self.spark.set_data(ring_vals, COLORS[state])
+        self.spark.set_series(series)
 
     def relayout(self):
         self.setMinimumWidth(ui_min(TILE_MIN_W))
@@ -180,7 +191,7 @@ class StatsPanel(QWidget):
         self._sampled.connect(self._on_sample)
         self._busy = False
         self._tick_n = 0
-        self._rings = {k: Ring() for k in TILE_KEYS}
+        self._rings = {k: Ring() for k in TILE_KEYS + ("temp_cpu",)}
         self._prev_io = None
         self._cpu_temp = None            # ACPI 热区缓存（10 秒刷一次）
         self._cpu_temp_busy = False
@@ -357,52 +368,57 @@ class StatsPanel(QWidget):
     def _on_sample(self, d):
         self._busy = False
         smi = d.get("smi") or {}
-        gpu_ok = bool(d.get("gpu_ok"))
         # 1) 速度：上次请求的解码 / 预填充均速
         dec, pre = d.get("speed_dec"), d.get("speed_pre")
         self._rings["speed"].push(dec)
+        st = worst([classify("speed_dec", dec), classify("speed_pre", pre)])
         self.tiles["speed"].apply(
             ("%.1f" % dec) if dec else "—",
             t('输入 {0} · 上次请求').format("{:,.0f}".format(pre) if pre else "—"),
-            worst([classify("speed_dec", dec), classify("speed_pre", pre)]),
-            self._rings["speed"].values())
-        # 2) GPU：负载 + 显存
+            st, [(self._rings["speed"].values(), COLORS[st])])
+        # 2) GPU：主行显存当前/总量，第二行 显存% · 算力%
         if smi:
             util = smi["util"]
             pct = (smi["mem_u"] / smi["mem_t"] * 100.0) if smi["mem_t"] else 0.0
             self._rings["gpu"].push(util)
+            st = worst([classify("gpu_load", util, True),
+                        classify("vram_pct", pct, True)])
             self.tiles["gpu"].apply(
                 "%.1f/%.1f GB" % (smi["mem_u"] / 1024.0, smi["mem_t"] / 1024.0),
                 t('{0:.0f} % · 算力 {1:.0f} %').format(pct, util),
-                worst([classify("gpu_load", util, True),
-                       classify("vram_pct", pct, True)]),
-                self._rings["gpu"].values())
+                st, [(self._rings["gpu"].values(), COLORS[st])])
         else:
-            self.tiles["gpu"].apply("—", "—", "purple", self._rings["gpu"].values())
-        # 3) 内存：占用量 + 比率
+            self.tiles["gpu"].apply("—", "—", "purple", [])
+        # 3) 内存：主行当前/总量，第二行占比
         rp = d.get("ram_pct")
         self._rings["mem"].push(rp)
         if rp is None:
-            self.tiles["mem"].apply("—", "—", "purple", self._rings["mem"].values())
+            self.tiles["mem"].apply("—", "—", "purple", [])
         else:
+            st = classify("ram_pct", rp)
             self.tiles["mem"].apply(
                 "%.1f/%.1f GB" % (d.get("ram_used_gb", 0.0),
                                   d.get("ram_total_gb", 0.0)),
                 t('占比 {0:.0f} %').format(rp),
-                classify("ram_pct", rp),
-                self._rings["mem"].values())
-        # 4) 温度：GPU（可靠源）为主，CPU（ACPI 参考）为副；CPU 缺失不连坐变紫
+                st, [(self._rings["mem"].values(), COLORS[st])])
+        # 4) 温度：主行 CPU、第二行 GPU（带色标注当图例）；双曲线绿=CPU 蓝=GPU
+        #    共用同一刻度；CPU 缺失不连坐变紫
         gt = smi.get("temp") if smi else None
         ct = d.get("cpu_temp")
+        self._rings["temp_cpu"].push(ct)
         self._rings["temp"].push(gt)
         states = [classify("gpu_temp", gt, gt is not None)]
         if ct is not None:
             states.append(classify("cpu_temp", ct, True))
+        cpu_txt = t('CPU {0:.0f} ℃').format(ct) if ct is not None else t('CPU —')
+        gpu_txt = t('GPU {0:.0f} ℃').format(gt) if gt is not None else t('GPU —')
         self.tiles["temp"].apply(
-            ("%.0f ℃" % gt) if gt is not None else "—",
-            t('CPU {0:.0f} ℃').format(ct) if ct is not None else t('CPU —'),
+            ("%.0f ℃" % ct) if ct is not None else "—",
+            '<span style="color:%s">%s</span> · <span style="color:%s">%s</span>'
+            % (COLORS["green"], cpu_txt, COLORS["blue"], gpu_txt),
             worst(states),
-            self._rings["temp"].values())
+            [(self._rings["temp_cpu"].values(), COLORS["green"]),
+             (self._rings["temp"].values(), COLORS["blue"])])
 
     # ------------------------------------------------------------ 模式 / 布局
     def _apply_mode(self, mode):
