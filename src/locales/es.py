@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 STRINGS = {
+    "{0:.0f} % · 算力 {1:.0f} %": "{0:.0f} % · carga {1:.0f} %",
     "每 30 秒自动轮换：数据面板 ⇄ 广告；手动切换立即生效并记住选择": "Rota automáticamente cada 30 s entre el panel de datos y el anuncio; el cambio manual se aplica al instante y se recuerda",
     "颜色语义：绿=有效 蓝=运行 橙=紧张 红=危机 紫=报错": "Semántica de color: verde = OK, azul = en ejecución, naranja = tensión, rojo = crítico, morado = error",
     "速度": "Velocidad",
@@ -7,9 +8,7 @@ STRINGS = {
     "GPU 核心利用率与显存占用（nvidia-smi，每 2 秒）；紫色 = nvidia-smi 读取失败。": "Uso de núcleos GPU y VRAM (nvidia-smi, cada 2 s); morado = fallo de lectura de nvidia-smi.",
     "系统内存占用量与比率（psutil）。": "Uso de memoria del sistema y proporción (psutil).",
     "GPU 温度（nvidia-smi）与 CPU 温度（ACPI 热区参考值，非封装温度：Windows 无驱动拿不到更准的）；每 2 秒。": "Temperatura de GPU (nvidia-smi) y de CPU (valor de referencia de zona térmica ACPI, no la del encapsulado: Windows no tiene fuente más precisa sin controlador); cada 2 s.",
-    "统计 ⇄ 广告": "Estad⇄Anun",
     "输入 {0} · 上次请求": "Entrada {0} · solicitud anterior",
-    "显存 {0:.1f}/{1:.1f} GB": "VRAM {0:.1f}/{1:.1f} GB",
     "占比 {0:.0f} %": "Proporción {0:.0f} %",
     "自定义对话模板:": "Plantilla de chat personalizada:",
     "附加参数:": "Argumentos extra:",
