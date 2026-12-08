@@ -304,6 +304,11 @@ class SystemMonitor(QObject):
         self._vram_busy = False
         self._api_probe_busy = False
 
+    @property
+    def running(self):
+        """服务进程是否在跑（set_server(proc) / set_server(None) 驱动）。"""
+        return bool(self._running)
+
     def reset_speed_base(self):
         self._tok_prev = None
         self._tok_prev_t = 0.0

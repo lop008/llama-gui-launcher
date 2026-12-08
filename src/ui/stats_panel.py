@@ -47,7 +47,8 @@ TITLES = {"speed": t('速度'), "gpu": t('GPU'), "mem": t('内存'), "temp": t('
 ROW_LABELS = {"speed": [t('当前输出'), t('输出总量'), t('当前输入'), t('输入总量')]}
 TIPS = {
     "speed": t('第一行当前输出（实时）、第二行输出总量、第三行当前输入（预填充实时速率，'
-               '无则上次请求均速）、第四行输入总量；总量按当日运行日志累计。'),
+               '无则上次请求均速）、第四行输入总量；总量是本次会话总量：模型打开后起算、'
+               '模型停止后清零。'),
     "gpu": t('GPU 核心利用率与显存占用（nvidia-smi，每 2 秒）；紫色 = nvidia-smi 读取失败。'),
     "mem": t('系统内存占用量与比率（psutil）。'),
     "temp": t('GPU 温度（nvidia-smi）与 CPU 温度（ACPI 热区参考值，非封装温度：'
@@ -228,8 +229,9 @@ class StatsPanel(QWidget):
         self._prev_io = None
         self._cpu_temp = None            # ACPI 热区缓存（10 秒刷一次）
         self._cpu_temp_busy = False
-        # 速度块四行数据源：实时输出速度接悬浮窗同款信号；总量按日志增量累计
+        # 速度块四行数据源：实时输出速度接悬浮窗同款信号；总量=本次会话临时统计
         self._live_dec = 0.0
+        self._server_up = None            # None=未知；True/False=服务运行态（转换时清/起总量）
         self._log_path = None
         self._log_pos = 0
         self._log_dec_tot = 0
@@ -355,33 +357,50 @@ class StatsPanel(QWidget):
             pass
         d["speed_dec"] = d["speed_pre"] = None
         log_dir = self._log_dir_getter() if self._log_dir_getter else None
-        tail = None
+        path = None
         if log_dir:
+            path = os.path.join(
+                log_dir, t('运行日志-{0}.log').format(time.strftime('%Y%m%d')))
+        # 本次会话口径（用户 12-08 八轮定）：模型打开→从现在起算；模型停止→清零。
+        # 运行态转换在这里检测（monitor.running），不需要启动/停止流程额外接线。
+        up = bool(self._monitor.running) if self._monitor is not None else True
+        if up != self._server_up:
+            self._server_up = up
+            self._log_dec_tot = self._log_pre_tot = 0
+            if up and path and os.path.isfile(path):
+                self._log_path = path
+                self._log_pos = os.path.getsize(path)   # 起算前的历史行不算
+        tail = None
+        if path:
             try:
-                path = os.path.join(
-                    log_dir, t('运行日志-{0}.log').format(time.strftime('%Y%m%d')))
                 tail = self._sync_log(path)
             except Exception:
                 tail = None
-        d["speed_dec"], d["speed_pre"] = parse_log_request_stats(tail or b"")
+        if up:
+            d["speed_dec"], d["speed_pre"] = parse_log_request_stats(tail or b"")
+            live_pre = parse_log_prefill_current(tail) if tail else None
+            d["cur_in"] = live_pre if live_pre is not None else (d["speed_pre"] or 0.0)
+            d["cur_out"] = self._live_dec
+        else:
+            # 模型已停：临时统计清零（当前速度也归零，不显陈旧值）
+            d["cur_in"] = 0.0
+            d["cur_out"] = 0.0
         d["tot_out"] = self._log_dec_tot
         d["tot_in"] = self._log_pre_tot
-        live_pre = parse_log_prefill_current(tail) if tail else None
-        d["cur_in"] = live_pre if live_pre is not None else (d["speed_pre"] or 0.0)
-        d["cur_out"] = self._live_dec
         d["cpu_temp"] = self._cpu_temp
         self._sampled.emit(d)
 
     def _sync_log(self, path):
         """增量累计日志里的每请求 token 数（速度块的两个总量），返回尾部字节。
 
-        只读上次偏移之后的新行累加，不重解析全文件；换文件（跨天滚动）归零重读。
+        只读上次偏移之后的新行累加，不重解析全文件。总量是「本次会话」口径
+        （用户 12-08 八轮定）：起算/清零由 _compute 的运行态转换负责，这里换文件
+        （跨天滚动）只把偏移归零、总量继续累加。
         """
         if not os.path.isfile(path):
             return None
         if path != self._log_path:
             self._log_path, self._log_pos = path, 0
-            self._log_dec_tot = self._log_pre_tot = 0
         with open(path, "rb") as f:
             f.seek(self._log_pos)
             chunk = f.read()
@@ -491,15 +510,16 @@ class StatsPanel(QWidget):
         states = [classify("gpu_temp", gt, gt is not None)]
         if ct is not None:
             states.append(classify("cpu_temp", ct, True))
-        cpu_txt = t('CPU {0:.0f} ℃').format(ct) if ct is not None else t('CPU —')
         gpu_txt = t('GPU {0:.0f} ℃').format(gt) if gt is not None else t('GPU —')
         self.tiles["temp"].apply(
             ("%.0f ℃" % ct) if ct is not None else "—",
-            '<span style="color:%s">%s</span> · <span style="color:%s">%s</span>'
-            % (COLORS["green"], cpu_txt, COLORS["blue"], gpu_txt),
+            '<span style="color:%s">%s</span>' % (COLORS["blue"], gpu_txt),
             worst(states),
             [(self._rings["temp_cpu"].values(), COLORS["green"]),
              (self._rings["temp"].values(), COLORS["blue"])])
+        # 主行绿色 = CPU（对应绿线）：CPU 温度全块只写一遍（用户 12-08 八轮）
+        self.tiles["temp"].main_lab.setStyleSheet(
+            "color:%s" % COLORS["green"] if ct is not None else "")
 
     # ------------------------------------------------------------ 模式 / 布局
     def _apply_mode(self, mode):
