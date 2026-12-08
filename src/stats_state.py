@@ -18,7 +18,6 @@ THRESHOLDS = {
     "cpu_temp": (75.0, 90.0),
     "vram_pct": (85.0, 95.0),
     "ram_pct": (85.0, 95.0),
-    "power_pct": (80.0, 95.0),
     "cpu_load": (85.0, 97.0),
 }
 
