@@ -236,6 +236,7 @@ class StatsPanel(QWidget):
         self._log_pos = 0
         self._log_dec_tot = 0
         self._log_pre_tot = 0
+        self._monitor = monitor          # 运行态读取（会话总量起算/清零）；八轮教训：漏存会炸采样线程
         if monitor is not None:
             monitor.speed_changed.connect(self._on_live_speed)
 
@@ -309,7 +310,20 @@ class StatsPanel(QWidget):
         if self._busy:
             return
         self._busy = True
-        threading.Thread(target=self._compute, daemon=True).start()
+        threading.Thread(target=self._compute_safe, daemon=True).start()
+
+    def _compute_safe(self):
+        """采样线程不许死：异常也吞掉并复位 busy，下一轮重采。
+
+        八轮教训：_compute 曾在线程里抛 AttributeError 把线程打死、_busy 卡 True，
+        面板永远停在初始「—」占位（用户截图「数据都没有了」）。
+        """
+        try:
+            self._compute()
+        except Exception:
+            pass
+        finally:
+            self._busy = False
 
     def _compute(self):
         d = {"gpu_ok": False, "smi": None}
