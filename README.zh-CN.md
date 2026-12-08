@@ -131,11 +131,10 @@ python main.py
 
 | 文件 | 说明 |
 |------|------|
-| `LLama-Launcher-v0.6.8-win-x64.zip` | **单文件版**（x64，约 47 MB），解压后双击 `LLama-Launcher.exe`。首次启动较慢（需解压到临时目录，约几秒）；个别杀毒软件可能误报，加入白名单即可。 |
-| `LLama-Launcher-v0.6.8-win-x64-portable.zip` | **便携版**（x64），解压后运行 `LLama-Launcher.exe`，启动更快、无需自解压。 |
-| `LLama-Launcher-v0.6.8-win-arm64.zip` | **单文件版**（ARM64），适用于骁龙笔记本 / Windows on ARM 设备；解压后双击。 |
-| `LLama-Launcher-v0.6.8-win-arm64-portable.zip` | **便携版**（ARM64），解压即用。 |
-| `Arm64.bat` | **ARM64 一键启动脚本**：与 exe 放同一目录后双击，永远优先挑 arm64 包（同目录混放了 x64 也不会拿错；仓库自带的 `一键启动.bat` 对应 x64，优先 x64）。 |
+| `LLama-Launcher-v0.7.0-win-x64.zip` | **单文件版**（x64，约 47 MB），解压后双击 `LLama-Launcher.exe`。首次启动较慢（需解压到临时目录，约几秒）；个别杀毒软件可能误报，加入白名单即可。 |
+| `LLama-Launcher-v0.7.0-win-x64-portable.zip` | **便携版**（x64），解压后运行 `LLama-Launcher.exe`，启动更快、无需自解压。 |
+
+> 自 v0.7.0 起默认只发 x64 两个包；ARM64 包与 `Arm64.bat` 按需另发（本版未发）。
 
 > **从 v0.6.7 及更早版本走应用内更新**，第一次会先得到「便携目录 + 旧文件名」：旧版更新器只按扩展名
 > 挑包，而本版四个包都是 `.zip`，它会拿便携包并沿用原来的文件名。功能已经是 v0.6.8，**下一次更新**

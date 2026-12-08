@@ -46,9 +46,8 @@ A GUI launcher for llama.cpp local LLMs. Auto-scan models, visual parameter tuni
 |------|------|
 | `LLama-Launcher-v0.7.0-win-x64.zip` | 单文件版（x64），解压后双击 LLama-Launcher.exe |
 | `LLama-Launcher-v0.7.0-win-x64-portable.zip` | 便携版（x64），解压即用 |
-| `LLama-Launcher-v0.7.0-win-arm64.zip` | 单文件版（ARM64，骁龙本 / Windows on ARM），解压后双击 |
-| `LLama-Launcher-v0.7.0-win-arm64-portable.zip` | 便携版（ARM64），解压即用 |
-| `Arm64.bat` | ARM64 一键启动脚本，与 exe 同目录双击即可（优先 arm64） |
+
+> 自 v0.7.0 起默认只发 x64 两个包；ARM64 包与 `Arm64.bat` 按需另发（本版未发）。
 
 > 已装上一版的用户可直接用「关于 → 检查启动器更新…」自升级，单文件版与便携版各走各的包。
 
