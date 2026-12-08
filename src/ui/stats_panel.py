@@ -16,7 +16,7 @@ import subprocess
 import threading
 import time
 
-from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QPointF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PyQt6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
@@ -39,7 +39,7 @@ SMI_FIELDS = ("utilization.gpu,memory.used,memory.total,temperature.gpu")
 STRIP_H = 84       # 顶栏固定高度基准（100% 字号）
 TILE_MIN_W = 128   # 单块豆腐最小宽度基准
 SPARK_MIN_H = 22   # 迷你曲线高度底线基准（实际高度由布局拉伸吃剩余空间）
-STRIP_BTN_W = 26   # 竖条切换按钮宽度基准
+STRIP_BTN_W = 26   # 切换小图标按钮边长基准
 AUTO_FLIP_MS = 30000  # 数据面板 ⇄ 广告 自动轮换间隔（用户 12-08 定：30 秒）
 TILE_KEYS = ("speed", "gpu", "mem", "temp")
 TITLES = {"speed": t('速度'), "gpu": t('GPU'), "mem": t('内存'), "temp": t('温度')}
@@ -91,37 +91,31 @@ class SparkLine(QWidget):
         p.drawPolyline(poly)
 
 
-class VTextButton(QPushButton):
-    """竖条切换按钮：文字逐字直立竖排，字号按条高自适应。
+class ToggleIconButton(QPushButton):
+    """小图标切换按钮：两条反向横箭头（切换/轮换语义），矢量绘制。
 
-    QPushButton 自带的是横排文字，竖条里会被裁掉；这里清空文字只借它的背景 /
-    悬停 / 按下态，paintEvent 里把译文逐字堆叠画到中间。空格不入行；行数多时
-    自动缩字号（下限 8px），保证任何语言都不裁切。
+    替换早期的竖排文字条（用户 12-08：换成一个小图标）。不依赖字体或图标
+    文件；悬停 / 按下态借 QPushButton 的样式表；尺寸在 relayout 里锁正方形。
     """
-
-    def __init__(self, text, parent=None):
-        super().__init__("", parent)
-        self._lines = [c for c in text if c != " "]
-        # 宽度锁死、高度铺满：竖条要和广告位同高（用户 12-08 定）
-        sp = self.sizePolicy()
-        sp.setHorizontalPolicy(QSizePolicy.Policy.Fixed)
-        sp.setVerticalPolicy(QSizePolicy.Policy.Expanding)
-        self.setSizePolicy(sp)
 
     def paintEvent(self, ev):
         super().paintEvent(ev)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
-        n = max(1, len(self._lines))
-        base = p.font().pointSizeF() or 10
-        size = min(base, max(8.0, (self.height() - 8) / n))
-        f = p.font()
-        f.setPointSizeF(size)
-        p.setFont(f)
-        line_h = self.height() / n
-        for i, ch in enumerate(self._lines):
-            p.drawText(QRectF(0, i * line_h, self.width(), line_h),
-                       Qt.AlignmentFlag.AlignCenter, ch)
+        w, h = self.width(), self.height()
+        pen = QPen(QColor("#9fb3c8"), 1.6)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        p.setPen(pen)
+        x0, x1 = w * 0.28, w * 0.72
+        y1, y2 = h * 0.36, h * 0.64
+        ah = w * 0.14                       # 箭头翼长
+        p.drawLine(QPointF(x0, y1), QPointF(x1, y1))          # 上箭头：向右
+        p.drawLine(QPointF(x1 - ah, y1 - ah), QPointF(x1, y1))
+        p.drawLine(QPointF(x1 - ah, y1 + ah), QPointF(x1, y1))
+        p.drawLine(QPointF(x1, y2), QPointF(x0, y2))          # 下箭头：向左
+        p.drawLine(QPointF(x0 + ah, y2 - ah), QPointF(x0, y2))
+        p.drawLine(QPointF(x0 + ah, y2 + ah), QPointF(x0, y2))
 
 
 class Tile(QFrame):
@@ -196,13 +190,14 @@ class StatsPanel(QWidget):
         lay.setSpacing(8)
         # 标题不写（用户 12-08 定：状态统计不用写）；色标语义挂面板 tooltip
         self.setToolTip(t('颜色语义：绿=有效 蓝=运行 橙=紧张 红=危机 紫=报错'))
-        # 竖条切换按钮放左缘，高度铺满（与广告位同高）；30 秒自动轮换，手动切换记住选择
-        self.btn_toggle = VTextButton(t('统计 ⇄ 广告'))
+        # 切换小图标按钮放左缘、垂直居中（用户 12-08：竖条换小图标）；
+        # 30 秒自动轮换，手动切换记住选择
+        self.btn_toggle = ToggleIconButton()
         self.btn_toggle.setToolTip(
             t('每 30 秒自动轮换：数据面板 ⇄ 广告；手动切换立即生效并记住选择'))
-        self.btn_toggle.setFixedWidth(ui_min(STRIP_BTN_W))
+        self.btn_toggle.setFixedSize(ui_min(STRIP_BTN_W), ui_min(STRIP_BTN_W))
         self.btn_toggle.clicked.connect(self._toggle_mode)
-        lay.addWidget(self.btn_toggle, 0)
+        lay.addWidget(self.btn_toggle, 0, Qt.AlignmentFlag.AlignVCenter)
 
         self.tiles_box = QWidget()
         tl = QHBoxLayout(self.tiles_box)
@@ -377,9 +372,8 @@ class StatsPanel(QWidget):
             pct = (smi["mem_u"] / smi["mem_t"] * 100.0) if smi["mem_t"] else 0.0
             self._rings["gpu"].push(util)
             self.tiles["gpu"].apply(
-                "%d %%" % util,
-                t('显存 {0:.1f}/{1:.1f} GB').format(smi["mem_u"] / 1024.0,
-                                                    smi["mem_t"] / 1024.0),
+                "%.1f/%.1f GB" % (smi["mem_u"] / 1024.0, smi["mem_t"] / 1024.0),
+                t('{0:.0f} % · 算力 {1:.0f} %').format(pct, util),
                 worst([classify("gpu_load", util, True),
                        classify("vram_pct", pct, True)]),
                 self._rings["gpu"].values())
@@ -392,7 +386,8 @@ class StatsPanel(QWidget):
             self.tiles["mem"].apply("—", "—", "purple", self._rings["mem"].values())
         else:
             self.tiles["mem"].apply(
-                "%.1f GB" % d.get("ram_used_gb", 0.0),
+                "%.1f/%.1f GB" % (d.get("ram_used_gb", 0.0),
+                                  d.get("ram_total_gb", 0.0)),
                 t('占比 {0:.0f} %').format(rp),
                 classify("ram_pct", rp),
                 self._rings["mem"].values())
@@ -433,7 +428,7 @@ class StatsPanel(QWidget):
     def relayout(self):
         for tile in self.tiles.values():
             tile.relayout()
-        self.btn_toggle.setFixedWidth(ui_min(STRIP_BTN_W))
+        self.btn_toggle.setFixedSize(ui_min(STRIP_BTN_W), ui_min(STRIP_BTN_W))
 
     def strip_height(self):
         """顶栏固定高度（随字号缩放）。"""
