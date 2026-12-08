@@ -1,0 +1,407 @@
+# -*- coding: utf-8 -*-
+"""状态统计面板（广告位改造）：横排豆腐块 + 迷你曲线 + 广告⇄统计切换。
+
+布局约束（2026-12-08 与用户确认）：
+- 横排豆腐块：每块 = 标题 + 主数字 + 副数字 + 状态圆点 + 迷你曲线；当前 4 块
+  （速度 / GPU / 内存 / 温度），块列表数据驱动，未来扩到 6 块加条目即可；
+- 顶栏（10 按钮 + 本面板）高度为固定值（main_window 的 strip 容器），
+  纵向拉伸只由 splitter 吸收，这条带一个像素不动；
+- 窗口最小宽度与本面板度量走 ui_min 字号缩放：文字放大时块宽 / 曲线高 /
+  最小宽度一起放大，窗口经 setMinimumWidth 跟随变化；
+- 切换按钮切「广告 ⇄ 状态统计」，选择写进 config 的 side_panel_mode。
+颜色语义见 stats_state：绿=有效 蓝=运行 橙=紧张 红=危机 紫=报错。
+"""
+import os
+import subprocess
+import threading
+import time
+
+from PyQt6.QtCore import QPointF, Qt, QTimer, pyqtSignal
+from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF
+from PyQt6.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
+)
+
+from ..i18n import t
+from ..stats_state import Ring, classify, worst
+from ..system_monitor import parse_log_request_stats
+from .widgets import _AspectImageLabel, ui_min
+
+CREATE_NO_WINDOW = 0x08000000
+
+COLORS = {"green": "#3ddc84", "blue": "#4da3ff", "orange": "#f5a623",
+          "red": "#ff5252", "purple": "#b06fff"}
+
+# nvidia-smi 一次查询拿全面板要的 GPU 指标（与 SystemMonitor 的查询错开字段）
+SMI_FIELDS = ("utilization.gpu,memory.used,memory.total,"
+              "temperature.gpu,power.draw,power.limit")
+
+STRIP_H = 84       # 顶栏固定高度基准（100% 字号）
+TILE_MIN_W = 128   # 单块豆腐最小宽度基准
+SPARK_H = 10       # 迷你曲线高度基准
+TILE_KEYS = ("speed", "gpu", "mem", "temp")
+TITLES = {"speed": t('速度'), "gpu": t('GPU'), "mem": t('内存'), "temp": t('温度')}
+TIPS = {
+    "speed": t('输出（解码）与输入（预填充）速度：运行日志里的每请求均速（上次请求），'
+               '请求跑完才更新一次；空闲时显示上一请求的值。'),
+    "gpu": t('GPU 核心利用率与显存占用（nvidia-smi，每 2 秒）；紫色 = nvidia-smi 读取失败。'),
+    "mem": t('系统内存占用量与比率（psutil）。'),
+    "temp": t('GPU 温度（nvidia-smi）与 CPU 温度（ACPI 热区参考值，非封装温度：'
+              'Windows 无驱动拿不到更准的）；每 2 秒。'),
+}
+
+
+class SparkLine(QWidget):
+    """迷你曲线：把最近 N 个采样画成一条折线，颜色 = 所在豆腐块的状态色。"""
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._vals = []
+        self._color = COLORS["green"]
+        sp = self.sizePolicy()
+        sp.setHorizontalPolicy(QSizePolicy.Policy.Expanding)
+        sp.setVerticalPolicy(QSizePolicy.Policy.Fixed)
+        self.setSizePolicy(sp)
+        self.setFixedHeight(ui_min(SPARK_H))
+
+    def set_data(self, vals, color):
+        self._vals = list(vals)
+        self._color = color
+        self.update()
+
+    def paintEvent(self, ev):
+        super().paintEvent(ev)
+        vals = self._vals
+        w, h = self.width(), self.height()
+        if len(vals) < 2 or w <= 4 or h <= 2:
+            return
+        lo, hi = min(vals), max(vals)
+        span = (hi - lo) or 1.0
+        n = len(vals)
+        poly = QPolygonF()
+        for i, v in enumerate(vals):
+            x = 1.0 + (w - 2.0) * i / (n - 1)
+            y = h - 1.0 - (h - 2.0) * (v - lo) / span
+            poly.append(QPointF(x, y))
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setPen(QPen(QColor(self._color), 1.4))
+        p.drawPolyline(poly)
+
+
+class Tile(QFrame):
+    """一块豆腐：标题 / 状态圆点 / 主数字 / 副数字 / 迷你曲线。"""
+
+    def __init__(self, key, parent=None):
+        super().__init__(parent)
+        self.key = key
+        self._state = "green"
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(8, 6, 8, 6)
+        lay.setSpacing(2)
+        top = QHBoxLayout()
+        top.setSpacing(4)
+        self.title_lab = QLabel(TITLES[key])
+        self.title_lab.setObjectName("Muted")
+        top.addWidget(self.title_lab)
+        top.addStretch(1)
+        self.dot = QLabel()
+        self.dot.setFixedSize(8, 8)
+        top.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignTop)
+        lay.addLayout(top)
+        self.main_lab = QLabel("—")
+        f = self.main_lab.font()
+        f.setBold(True)
+        self.main_lab.setFont(f)
+        lay.addWidget(self.main_lab)
+        self.sub_lab = QLabel("—")
+        self.sub_lab.setObjectName("Muted")
+        lay.addWidget(self.sub_lab)
+        self.spark = SparkLine()
+        lay.addWidget(self.spark)
+        self._apply_state()
+
+    def _apply_state(self):
+        self.dot.setStyleSheet(
+            "background:%s; border-radius:4px;" % COLORS[self._state])
+
+    def apply(self, main, sub, state, ring_vals):
+        self.main_lab.setText(main)
+        self.sub_lab.setText(sub)
+        self._state = state
+        self._apply_state()
+        self.spark.set_data(ring_vals, COLORS[state])
+
+    def relayout(self):
+        self.setMinimumWidth(ui_min(TILE_MIN_W))
+        self.spark.setFixedHeight(ui_min(SPARK_H))
+
+
+class StatsPanel(QWidget):
+    """广告位改造后的状态统计面板：统计模式（豆腐块）与广告模式（原图）可切换。"""
+
+    _sampled = pyqtSignal(dict)
+
+    def __init__(self, cfg, log_dir_getter=None, ad_path=None,
+                 on_mode_change=None, parent=None):
+        super().__init__(parent)
+        self._cfg = cfg
+        self._log_dir_getter = log_dir_getter
+        self._on_mode_change = on_mode_change
+        self._sampled.connect(self._on_sample)
+        self._busy = False
+        self._tick_n = 0
+        self._rings = {k: Ring() for k in TILE_KEYS}
+        self._prev_io = None
+        self._cpu_temp = None            # ACPI 热区缓存（10 秒刷一次）
+        self._cpu_temp_busy = False
+
+        lay = QHBoxLayout(self)
+        lay.setContentsMargins(0, 0, 0, 0)
+        lay.setSpacing(8)
+        self.title_lab = QLabel(t('状态统计'))
+        f = self.title_lab.font()
+        f.setBold(True)
+        self.title_lab.setFont(f)
+        self.title_lab.setToolTip(
+            t('颜色语义：绿=有效 蓝=运行 橙=紧张 红=危机 紫=报错'))
+        lay.addWidget(self.title_lab)
+
+        self.tiles_box = QWidget()
+        tl = QHBoxLayout(self.tiles_box)
+        tl.setContentsMargins(0, 0, 0, 0)
+        tl.setSpacing(8)
+        self.tiles = {}
+        for key in TILE_KEYS:
+            tile = Tile(key)
+            tile.setToolTip(TIPS[key])
+            self.tiles[key] = tile
+            tl.addWidget(tile, 1)
+        lay.addWidget(self.tiles_box, 1)
+
+        # 广告内容（原广告位）：切到广告模式时显示这一块
+        self.label_ad = _AspectImageLabel()
+        self.label_ad.setMinimumWidth(160)
+        self.label_ad.setToolTip(
+            t('广告位。放入 assets/ad.png 即可替换为你的图片（按宽度等比缩放，不会纵向拉伸）。'))
+        pm = None
+        if ad_path and os.path.isfile(ad_path):
+            from PyQt6.QtGui import QPixmap
+            pm = QPixmap(ad_path)
+        if pm is not None and not pm.isNull():
+            self.label_ad.set_source_pixmap(pm)
+        else:
+            self.label_ad.setText(t('广告位'))
+            self.label_ad.setStyleSheet(
+                "background:#0a1322; color:#2f5a75; border:1px dashed #1d4f7a; font-size:12px;")
+        lay.addWidget(self.label_ad, 1)
+
+        self.btn_toggle = QPushButton(t('统计 ⇄ 广告'))
+        self.btn_toggle.setToolTip(t('在广告与状态统计之间切换；选择会被记住'))
+        self.btn_toggle.clicked.connect(self._toggle_mode)
+        lay.addWidget(self.btn_toggle, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self._tick)
+        self._mode = "stats"
+        self._apply_mode(str((cfg.data or {}).get("side_panel_mode") or "stats"))
+
+    # ------------------------------------------------------------ 采样
+    def start(self):
+        if self._mode == "stats":
+            self._timer.start(2000)
+        self._refresh_cpu_temp()
+
+    def stop(self):
+        self._timer.stop()
+
+    def _tick(self):
+        self._tick_n += 1
+        if self._tick_n % 5 == 0:
+            self._refresh_cpu_temp()
+        if self._busy:
+            return
+        self._busy = True
+        threading.Thread(target=self._compute, daemon=True).start()
+
+    def _compute(self):
+        d = {"gpu_ok": False, "smi": None}
+        try:
+            r = subprocess.run(
+                ["nvidia-smi", "--query-gpu=" + SMI_FIELDS,
+                 "--format=csv,noheader,nounits"],
+                capture_output=True, text=True, timeout=6,
+                errors="replace", creationflags=CREATE_NO_WINDOW)
+            if r.returncode == 0 and r.stdout.strip():
+                util = mem_u = mem_t = temp = power = plimit = 0
+                got = False
+                for line in r.stdout.strip().splitlines():
+                    p = [x.strip() for x in line.split(",")]
+                    if len(p) < 6:
+                        continue
+                    try:
+                        util = max(util, int(float(p[0])))
+                        mem_u += int(float(p[1]))
+                        mem_t += int(float(p[2]))
+                        temp = max(temp, float(p[3]))
+                        power += float(p[4])
+                        plimit += float(p[5])
+                        got = True
+                    except ValueError:
+                        continue
+                if got:
+                    d["gpu_ok"] = True
+                    d["smi"] = {"util": util, "mem_u": mem_u, "mem_t": mem_t,
+                                "temp": temp, "power": power, "plimit": plimit}
+        except Exception:
+            pass
+        d["ram_pct"] = None
+        try:
+            import psutil
+            d["cpu_load"] = psutil.cpu_percent(None)
+            vm = psutil.virtual_memory()
+            d["ram_used_gb"] = vm.used / 2 ** 30
+            d["ram_total_gb"] = vm.total / 2 ** 30
+            d["ram_pct"] = vm.percent
+            io = psutil.disk_io_counters()
+            if self._prev_io is not None:
+                d["disk_r"] = max(0, io.read_bytes - self._prev_io[0]) / 2 ** 20
+                d["disk_w"] = max(0, io.write_bytes - self._prev_io[1]) / 2 ** 20
+            self._prev_io = (io.read_bytes, io.write_bytes)
+        except Exception:
+            pass
+        d["speed_dec"] = d["speed_pre"] = None
+        log_dir = self._log_dir_getter() if self._log_dir_getter else None
+        if log_dir:
+            try:
+                path = os.path.join(
+                    log_dir, t('运行日志-{0}.log').format(time.strftime('%Y%m%d')))
+                if os.path.isfile(path):
+                    size = os.path.getsize(path)
+                    with open(path, "rb") as f:
+                        if size > 65536:
+                            f.seek(-65536, os.SEEK_END)
+                        d["speed_dec"], d["speed_pre"] = parse_log_request_stats(f.read())
+            except Exception:
+                pass
+        d["cpu_temp"] = self._cpu_temp
+        self._sampled.emit(d)
+
+    def _refresh_cpu_temp(self):
+        """ACPI 热区温度（root/wmi）：Windows 无驱动时唯一来源，取最热的一个热区。
+
+        失败保留旧值（不闪紫）；从未成功过则保持 None → 副行显示「—」。
+        """
+        if self._cpu_temp_busy:
+            return
+        self._cpu_temp_busy = True
+
+        def work():
+            try:
+                r = subprocess.run(
+                    ["powershell", "-NoProfile", "-Command",
+                     "Get-CimInstance -Namespace root/wmi -ClassName "
+                     "MSAcpi_ThermalZoneTemperature | "
+                     "ForEach-Object { $_.CurrentTemperature }"],
+                    capture_output=True, text=True, timeout=10,
+                    errors="replace", creationflags=CREATE_NO_WINDOW)
+                temps = []
+                for tok in (r.stdout or "").split():
+                    try:
+                        c = int(tok) / 10.0 - 273.15
+                    except ValueError:
+                        continue
+                    if 0.0 <= c <= 120.0:
+                        temps.append(c)
+                if temps:
+                    self._cpu_temp = max(temps)
+            except Exception:
+                pass
+            finally:
+                self._cpu_temp_busy = False
+
+        threading.Thread(target=work, daemon=True).start()
+
+    # ------------------------------------------------------------ 呈现
+    def _on_sample(self, d):
+        self._busy = False
+        smi = d.get("smi") or {}
+        gpu_ok = bool(d.get("gpu_ok"))
+        # 1) 速度：上次请求的解码 / 预填充均速
+        dec, pre = d.get("speed_dec"), d.get("speed_pre")
+        self._rings["speed"].push(dec)
+        self.tiles["speed"].apply(
+            ("%.1f" % dec) if dec else "—",
+            t('输入 {0} · 上次请求').format("{:,.0f}".format(pre) if pre else "—"),
+            worst([classify("speed_dec", dec), classify("speed_pre", pre)]),
+            self._rings["speed"].values())
+        # 2) GPU：负载 + 显存
+        if smi:
+            util = smi["util"]
+            pct = (smi["mem_u"] / smi["mem_t"] * 100.0) if smi["mem_t"] else 0.0
+            self._rings["gpu"].push(util)
+            self.tiles["gpu"].apply(
+                "%d %%" % util,
+                t('显存 {0:.1f}/{1:.1f} GB').format(smi["mem_u"] / 1024.0,
+                                                    smi["mem_t"] / 1024.0),
+                worst([classify("gpu_load", util, True),
+                       classify("vram_pct", pct, True)]),
+                self._rings["gpu"].values())
+        else:
+            self.tiles["gpu"].apply("—", "—", "purple", self._rings["gpu"].values())
+        # 3) 内存：占用量 + 比率
+        rp = d.get("ram_pct")
+        self._rings["mem"].push(rp)
+        if rp is None:
+            self.tiles["mem"].apply("—", "—", "purple", self._rings["mem"].values())
+        else:
+            self.tiles["mem"].apply(
+                "%.1f GB" % d.get("ram_used_gb", 0.0),
+                t('占比 {0:.0f} %').format(rp),
+                classify("ram_pct", rp),
+                self._rings["mem"].values())
+        # 4) 温度：GPU（可靠源）为主，CPU（ACPI 参考）为副；CPU 缺失不连坐变紫
+        gt = smi.get("temp") if smi else None
+        ct = d.get("cpu_temp")
+        self._rings["temp"].push(gt)
+        states = [classify("gpu_temp", gt, gt is not None)]
+        if ct is not None:
+            states.append(classify("cpu_temp", ct, True))
+        self.tiles["temp"].apply(
+            ("%.0f ℃" % gt) if gt is not None else "—",
+            t('CPU {0:.0f} ℃').format(ct) if ct is not None else t('CPU —'),
+            worst(states),
+            self._rings["temp"].values())
+
+    # ------------------------------------------------------------ 模式 / 布局
+    def _apply_mode(self, mode):
+        self._mode = "ad" if mode == "ad" else "stats"
+        self.tiles_box.setVisible(self._mode == "stats")
+        self.label_ad.setVisible(self._mode == "ad")
+        if self._mode == "stats":
+            if not self._timer.isActive():
+                self._timer.start(2000)
+        else:
+            self._timer.stop()
+
+    def _toggle_mode(self):
+        self._apply_mode("ad" if self._mode == "stats" else "stats")
+        if self._cfg is not None:
+            self._cfg.data["side_panel_mode"] = self._mode
+        if self._on_mode_change:
+            self._on_mode_change()
+
+    def mode(self):
+        return self._mode
+
+    def relayout(self):
+        for tile in self.tiles.values():
+            tile.relayout()
+
+    def strip_height(self):
+        """顶栏固定高度（随字号缩放）。"""
+        return ui_min(STRIP_H)
+
+    def min_width_floor(self):
+        """窗口最小宽度兜底：边距 + 按钮网格 + 间距 + 4 块豆腐（保证数据展现完整）。"""
+        return 16 + 632 + 8 + 4 * ui_min(TILE_MIN_W) + 3 * 8

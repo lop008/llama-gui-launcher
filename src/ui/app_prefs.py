@@ -127,6 +127,12 @@ class AppPrefsMixin:
         if hasattr(self, "tabs"):
             self.tabs.setMinimumHeight(ui_min(MIN_TABS_H))
         self.setMinimumHeight(ui_min(MIN_WINDOW_H))
+        # 状态统计面板：顶栏固定高度 / 豆腐块度量 / 窗口最小宽度兜底都随字号走
+        if hasattr(self, "stats_panel"):
+            self.stats_panel.relayout()
+            if hasattr(self, "strip"):
+                self.strip.setFixedHeight(self.stats_panel.strip_height())
+            self.setMinimumWidth(self.stats_panel.min_width_floor())
 
     def _zoom_font(self, direction):
         target = step_font_scale(None, 1 if direction > 0 else -1)
