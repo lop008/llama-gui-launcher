@@ -1183,7 +1183,7 @@ STRINGS = {
     "自动（按本机显存推荐）": "Auto (recommend from this machine's VRAM)",
     "读不出模型文件里的专家权重分布，无法计算（请先在界面上选好主模型）": "Can't read the expert weight layout from the model file, so nothing can be computed (pick the main model in the UI first)",
     "还没取到显存总量，正在后台用 nvidia-smi 查询，查好后会自动重算这一次预设": "Total VRAM isn't known yet — querying with nvidia-smi in the background; this preset will recompute as soon as it lands",
-    "选一个目标，启动器按本机显存/内存 + 这个模型每层专家的实际大小，\n算出该卸载几层（--n-cpu-moe N）与专家缓存（--moe-cache-mib）。\n换模型或改上下文长度后再选一次即可重算；下一行写明计算过程。": "Pick a goal and the launcher computes how many layers to offload (--n-cpu-moe N) and the expert cache (--moe-cache-mib) from your VRAM/RAM plus the real per-layer expert sizes of this model.\nAfter changing the model or the context length, select it again to recompute; the next line shows the math.",
+    "选一个目标，启动器按本机显存/内存 + 这个模型每层专家的实际大小，\n算出该卸载几层（--n-cpu-moe N）与专家缓存（--moe-cache-mib）。\n换模型或改上下文长度后再选一次即可重算；提示行写明计算过程。": "Pick a goal and the launcher computes how many layers to offload (--n-cpu-moe N) and the expert cache (--moe-cache-mib) from your VRAM/RAM plus the real per-layer expert sizes of this model.\nAfter changing the model or the context length, select it again to recompute; the next line shows the math.",
     "逻辑批大小（-b），影响 prompt 处理速度。默认 2048 即可。\n下拉里是常用档位，也可以直接敲任意数字；\n调大可加快长提示词的预处理，但更占显存/内存。": "Logical batch size (-b), affects prompt processing speed. The default 2048 is fine.\nThe dropdown lists common values; you can also type any number.\nLarger is faster for long prompts but uses more VRAM/RAM.",
     "长上下文优先（给 KV 留足空间）": "Long context first (leave room for KV)",
     "（手动设置，不套用）": "(manual settings, nothing applied)",

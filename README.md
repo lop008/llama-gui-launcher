@@ -9,34 +9,38 @@
 A GUI launcher for llama.cpp local large language models. It turns the whole workflow — **pick a model → configure parameters → start the server in the background → monitor resources in real time → connect to Agent tools** — into a one-click experience. No more memorizing long command lines.
 
 **[中文文档 / Chinese](README.zh-CN.md)**
-> **Latest release: v0.6.8** — the executable is now always `LLama-Launcher.exe`, updates no longer auto-restart (which removes the PyInstaller "Security validation failure" dialog), and old builds are kept in a visible `backup\` folder. See [Release Notes](RELEASE_NOTES.md) and [CHANGELOG](CHANGELOG.md).
+> **Latest release: v0.7.0** — a live status-stats panel replaces the ad slot (tiles + sparklines + five-colour status dots, ad ⇄ stats auto-rotate), plus a custom chat template and an extra-arguments fallback box; MoE offload moved into the generation-parameters group. See [Release Notes](RELEASE_NOTES.md) and [CHANGELOG](CHANGELOG.md).
 
-## What's New in v0.6.8
+## What's New in v0.7.0
 
-### 🏷️ One fixed name, one predictable update
+### 📊 Status stats panel (ad-slot rework)
 
-- **The program is always `LLama-Launcher.exe`** — x64 / arm64, single-file / portable. Release assets
-  keep the version and architecture in their *download* names, but every package is now a `.zip`, so
-  what lands on disk is stable and **desktop shortcuts stop breaking between releases**.
-- **The old name is migrated once.** Updating from `LLama启动器-win-x64.exe` or any older name moves the
-  previous files into `backup\<YYYYMMDD-HHMMSS>-v<old version>\` and puts the new build under the fixed
-  name. The app says a rename happened and offers a one-click "recreate desktop shortcut" button;
-  ordinary updates never show it. The newest two backups are kept, pruned on the next launch.
-- **No automatic restart after an update.** The replacement script swaps files, writes the result and
-  exits; the UI asks you to open the new build yourself. Auto-restart was what tripped PyInstaller's
-  parent-process executable validation in one-file builds, so removing it removes the
-  `Security validation failure: failed to obtain executable path for parent proces!` dialog at the
-  structural level. (The misspelt `proces` is PyInstaller's own string.)
-- **Downloads stay on the program's volume.** Packages are fetched beside the executable (falling back
-  to `%TEMP%` only if that folder is not writable), so portable updates remain same-volume directory
-  renames instead of a 47 MB cross-volume copy.
+- **Horizontal tiles with mini sparklines** — speed / GPU / memory / temperature, each with a
+  five-colour status dot (green = OK, blue = running, orange = strained, red = critical, purple =
+  error). Speed tile is a four-row table: current output, session output total, current input,
+  session input total — totals start when the server starts and clear when it stops. Temperature
+  draws two curves (green = CPU, blue = GPU) on a shared scale.
+- **Ad ⇄ stats toggle** — a small icon button on the left edge; the panel auto-rotates every 30 s and
+  sampling never pauses while the ad is shown.
 
-### 🧩 Package selection follows the name, not the extension
+### 🧩 Custom chat template + extra-arguments fallback
 
-Both package types are `.zip` from this release on, so the old extension check could hand a portable
-install the single-file package. The `portable` substring now decides, and bare `.exe` assets from
-v0.6.7 and older are still recognised. Cleanup can no longer mask success either: the result marker is
-written as soon as the new files are in place, and backup pruning happens afterwards in Python.
+- **Custom chat template (`--chat-template`)** — a multi-line box for models that ship without a
+  template or with a broken one. Bat export writes the template next to the batch as
+  `<alias>_chat_template.jinja` (`--chat-template-file`), because cmd.exe cannot carry inline
+  multi-line templates; bat import restores it.
+- **Extra-arguments fallback box** — one box for every llama.cpp flag the interface does not cover
+  yet, appended verbatim to the launch command; unbalanced quotes ignore the whole box.
+
+### 🚚 MoE offload moved into the generation group
+
+- The four MoE controls and the hint line now sit beside the VRAM budget they depend on; micro-batch
+  (`-ub`) moved down one row. The generation-parameters group is now a collapsible box (same toggle
+  as the other groups), expanded by default. Qwen4-35B-A3B was verified end to end (arch / embedded
+  MTP / draft pairing / thinking controls), and every emitted flag was cross-checked against
+  llama.cpp build 12977 with zero conflicts.
+- The temperature tile puts both readings on one line (`GPU: 42°, CPU: 38°`) instead of a
+  duplicated big number; its two curves (green = CPU, blue = GPU) share one scale.
 
 ## What Problem Does It Solve?
 

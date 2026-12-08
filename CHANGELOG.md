@@ -2,6 +2,53 @@
 
 All notable changes to LLama 启动器 / LLama Launcher.
 
+## [0.7.0] - 2026-12-09
+
+Merges two internal iteration batches (neither released on its own): a custom chat template plus an
+extra-arguments fallback, and a live status-stats panel that replaces the ad slot.
+
+### New Features
+
+- **Custom chat template (`--chat-template`)** — a multi-line box in the advanced parameters that
+  overrides the model's built-in Jinja template when the model ships without one or its template is
+  broken. On `.bat` export the template is written next to the batch as
+  `<alias>_chat_template.jinja` and referenced with `--chat-template-file` (cmd.exe cannot carry an
+  inline multi-line template); importing such a `.bat` restores it into the box.
+- **Custom extra-arguments fallback box** — one box for every llama.cpp flag the interface does not
+  cover yet. Split by shell rules and appended verbatim to the launch command; included in the
+  command preview, bat export and bat import. Unbalanced quotes make the whole box be ignored rather
+  than sending half a token.
+- **Status stats panel (ad-slot rework)** — horizontal tiles (speed / GPU / memory / temperature) with
+  mini sparklines and a five-colour status dot (green = OK, blue = running, orange = strained,
+  red = critical, purple = error). The speed tile is a four-row table: current output, session output
+  total, current input, session input total — totals start when the server starts and clear when it
+  stops. The temperature tile draws two curves (green = CPU, blue = GPU) on a shared scale and puts
+  both readings on one line (`GPU: 42°, CPU: 38°`) instead of a duplicated big number. A small
+  icon button on the left edge toggles ad ⇄ stats; the panel auto-rotates every 30 s and sampling
+  never pauses while the ad is shown.
+- **Collapsible generation-parameters group** — the generation-parameters group is now a foldable
+  box with the same toggle as the basic / advanced / multi-GPU boxes; expanded by default, so
+  nothing is hidden but the window can be kept compact.
+- **MoE expert offload moved into the generation-parameters group** — the four MoE controls and the
+  hint line now sit beside the VRAM budget they depend on; micro-batch (`-ub`) moved down one row to
+  make room.
+
+### Improvements
+
+- **Qwen4 verified end to end on a real Qwen4-35B-A3B** — architecture `qwen4exp`, embedded MTP
+  (one nextn layer), external MTP-head pairing, engine `draft-mtp` support and the thinking controls
+  all light up; the MoE expert count feeds the offload advisor.
+- **Every emitted flag cross-checked against llama.cpp build 12977** — 39 flags, zero conflicts.
+- **Locale tables synced to 1237 keys** in all seven languages, including two drift fixes the
+  release validator caught.
+
+### Fixes
+
+- **The status panel could freeze on "—"** — the sampling thread died on a missing reference and the
+  busy flag never cleared. The reference is stored now and the thread is exception-proof.
+- **Bat export no longer leaves orphan template files** when the save dialog is cancelled: the path
+  is asked before the content (and the sidecar template) is generated.
+
 ## [0.6.8] - 2026-12-05
 
 Self-update cleanup: one fixed executable name, downloads staged next to the program, a visible

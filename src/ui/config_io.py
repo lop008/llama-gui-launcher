@@ -97,7 +97,7 @@ class ConfigIOMixin:
                                     and (getattr(self, "_chat_caps", {}) or {}).get("effort"))
                                 else "",
             "reasoning_budget": self.spin_reasoning_budget.value(),
-            # 自定义对话模板 / 附加参数（v0.6.9）：多行文本框，空 = 不下发
+            # 自定义对话模板 / 附加参数（v0.7.0）：多行文本框，空 = 不下发
             "chat_template": self.edit_chat_tpl.toPlainText().strip(),
             "extra_args": self.edit_extra_args.toPlainText().strip(),
             "slots": self.spin_slots.value(),
