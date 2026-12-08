@@ -24,7 +24,8 @@ from PyQt6.QtWidgets import (
 
 from ..i18n import t
 from ..stats_state import Ring, classify, worst
-from ..system_monitor import parse_log_request_stats
+from ..system_monitor import (RE_EVAL_LINE, RE_PROMPT_EVAL,
+                              parse_log_prefill_current, parse_log_request_stats)
 from .widgets import _AspectImageLabel, ui_min
 
 CREATE_NO_WINDOW = 0x08000000
@@ -36,16 +37,17 @@ COLORS = {"green": "#3ddc84", "blue": "#4da3ff", "orange": "#f5a623",
 # 只采算力负载 / 显存 / 温度：功率不统计（用户 12-08 定：GPU 负载统计算力负载，不用统计功率）
 SMI_FIELDS = ("utilization.gpu,memory.used,memory.total,temperature.gpu")
 
-STRIP_H = 84       # 顶栏固定高度基准（100% 字号）
+STRIP_H = 100      # 顶栏固定高度基准（100% 字号）；100 容纳速度块四行表形态
 TILE_MIN_W = 128   # 单块豆腐最小宽度基准
 SPARK_MIN_H = 22   # 迷你曲线高度底线基准（实际高度由布局拉伸吃剩余空间）
 STRIP_BTN_W = 26   # 切换小图标按钮边长基准
 AUTO_FLIP_MS = 30000  # 数据面板 ⇄ 广告 自动轮换间隔（用户 12-08 定：30 秒）
 TILE_KEYS = ("speed", "gpu", "mem", "temp")
 TITLES = {"speed": t('速度'), "gpu": t('GPU'), "mem": t('内存'), "temp": t('温度')}
+ROW_LABELS = {"speed": [t('当前输出'), t('输出总量'), t('当前输入'), t('输入总量')]}
 TIPS = {
-    "speed": t('输出（解码）与输入（预填充）速度：运行日志里的每请求均速（上次请求），'
-               '请求跑完才更新一次；空闲时显示上一请求的值。'),
+    "speed": t('第一行当前输出（实时）、第二行输出总量、第三行当前输入（预填充实时速率，'
+               '无则上次请求均速）、第四行输入总量；总量按当日运行日志累计。'),
     "gpu": t('GPU 核心利用率与显存占用（nvidia-smi，每 2 秒）；紫色 = nvidia-smi 读取失败。'),
     "mem": t('系统内存占用量与比率（psutil）。'),
     "temp": t('GPU 温度（nvidia-smi）与 CPU 温度（ACPI 热区参考值，非封装温度：'
@@ -129,33 +131,56 @@ class ToggleIconButton(QPushButton):
 
 
 class Tile(QFrame):
-    """一块豆腐：标题与主数字同一行，副数字一行，迷你曲线吃剩全部高度。"""
+    """一块豆腐：标题与主数字同行、副数字一行、迷你曲线吃剩全部高度。
 
-    def __init__(self, key, parent=None):
+    table=True 时为表式块（速度块，用户 12-08 七轮定）：四行「标签+数值」，
+    状态点挂第一行右端；其余块保持大数字形态。
+    """
+
+    def __init__(self, key, parent=None, table=False):
         super().__init__(parent)
         self.key = key
+        self.table = table
         self._state = "green"
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 6, 8, 6)
         lay.setSpacing(3)
-        row1 = QHBoxLayout()
-        row1.setSpacing(4)
-        self.title_lab = QLabel(TITLES[key])
-        self.title_lab.setObjectName("Muted")
-        row1.addWidget(self.title_lab)
-        row1.addStretch(1)
-        self.main_lab = QLabel("—")
-        f = self.main_lab.font()
-        f.setBold(True)
-        self.main_lab.setFont(f)
-        row1.addWidget(self.main_lab)
-        self.dot = QLabel()
-        self.dot.setFixedSize(8, 8)
-        row1.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignVCenter)
-        lay.addLayout(row1)
-        self.sub_lab = QLabel("—")
-        self.sub_lab.setObjectName("Muted")
-        lay.addWidget(self.sub_lab)
+        if table:
+            self.row_vals = []
+            for i in range(4):
+                row = QHBoxLayout()
+                row.setSpacing(4)
+                lab = QLabel(ROW_LABELS[key][i])
+                lab.setObjectName("Muted")
+                row.addWidget(lab)
+                row.addStretch(1)
+                val = QLabel("—")
+                row.addWidget(val)
+                self.row_vals.append(val)
+                if i == 0:
+                    self.dot = QLabel()
+                    self.dot.setFixedSize(8, 8)
+                    row.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignVCenter)
+                lay.addLayout(row)
+        else:
+            row1 = QHBoxLayout()
+            row1.setSpacing(4)
+            self.title_lab = QLabel(TITLES[key])
+            self.title_lab.setObjectName("Muted")
+            row1.addWidget(self.title_lab)
+            row1.addStretch(1)
+            self.main_lab = QLabel("—")
+            f = self.main_lab.font()
+            f.setBold(True)
+            self.main_lab.setFont(f)
+            row1.addWidget(self.main_lab)
+            self.dot = QLabel()
+            self.dot.setFixedSize(8, 8)
+            row1.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignVCenter)
+            lay.addLayout(row1)
+            self.sub_lab = QLabel("—")
+            self.sub_lab.setObjectName("Muted")
+            lay.addWidget(self.sub_lab)
         self.spark = SparkLine()
         lay.addWidget(self.spark, 1)          # 曲线吃掉剩余高度（设计升级：给图形让位）
         self._apply_state()
@@ -172,6 +197,14 @@ class Tile(QFrame):
         self._apply_state()
         self.spark.set_series(series)
 
+    def apply_table(self, vals, state, series):
+        """表式块：vals 为四行数值文本（顺序同 ROW_LABELS）。"""
+        for lab, txt in zip(self.row_vals, vals):
+            lab.setText(txt)
+        self._state = state
+        self._apply_state()
+        self.spark.set_series(series)
+
     def relayout(self):
         self.setMinimumWidth(ui_min(TILE_MIN_W))
         self.spark.setMinimumHeight(ui_min(SPARK_MIN_H))
@@ -183,7 +216,7 @@ class StatsPanel(QWidget):
     _sampled = pyqtSignal(dict)
 
     def __init__(self, cfg, log_dir_getter=None, ad_path=None,
-                 on_mode_change=None, parent=None):
+                 on_mode_change=None, monitor=None, parent=None):
         super().__init__(parent)
         self._cfg = cfg
         self._log_dir_getter = log_dir_getter
@@ -195,6 +228,14 @@ class StatsPanel(QWidget):
         self._prev_io = None
         self._cpu_temp = None            # ACPI 热区缓存（10 秒刷一次）
         self._cpu_temp_busy = False
+        # 速度块四行数据源：实时输出速度接悬浮窗同款信号；总量按日志增量累计
+        self._live_dec = 0.0
+        self._log_path = None
+        self._log_pos = 0
+        self._log_dec_tot = 0
+        self._log_pre_tot = 0
+        if monitor is not None:
+            monitor.speed_changed.connect(self._on_live_speed)
 
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
@@ -216,7 +257,7 @@ class StatsPanel(QWidget):
         tl.setSpacing(8)
         self.tiles = {}
         for key in TILE_KEYS:
-            tile = Tile(key)
+            tile = Tile(key, table=(key == "speed"))
             tile.setToolTip(TIPS[key])
             self.tiles[key] = tile
             tl.addWidget(tile, 1)
@@ -314,20 +355,57 @@ class StatsPanel(QWidget):
             pass
         d["speed_dec"] = d["speed_pre"] = None
         log_dir = self._log_dir_getter() if self._log_dir_getter else None
+        tail = None
         if log_dir:
             try:
                 path = os.path.join(
                     log_dir, t('运行日志-{0}.log').format(time.strftime('%Y%m%d')))
-                if os.path.isfile(path):
-                    size = os.path.getsize(path)
-                    with open(path, "rb") as f:
-                        if size > 65536:
-                            f.seek(-65536, os.SEEK_END)
-                        d["speed_dec"], d["speed_pre"] = parse_log_request_stats(f.read())
+                tail = self._sync_log(path)
             except Exception:
-                pass
+                tail = None
+        d["speed_dec"], d["speed_pre"] = parse_log_request_stats(tail or b"")
+        d["tot_out"] = self._log_dec_tot
+        d["tot_in"] = self._log_pre_tot
+        live_pre = parse_log_prefill_current(tail) if tail else None
+        d["cur_in"] = live_pre if live_pre is not None else (d["speed_pre"] or 0.0)
+        d["cur_out"] = self._live_dec
         d["cpu_temp"] = self._cpu_temp
         self._sampled.emit(d)
+
+    def _sync_log(self, path):
+        """增量累计日志里的每请求 token 数（速度块的两个总量），返回尾部字节。
+
+        只读上次偏移之后的新行累加，不重解析全文件；换文件（跨天滚动）归零重读。
+        """
+        if not os.path.isfile(path):
+            return None
+        if path != self._log_path:
+            self._log_path, self._log_pos = path, 0
+            self._log_dec_tot = self._log_pre_tot = 0
+        with open(path, "rb") as f:
+            f.seek(self._log_pos)
+            chunk = f.read()
+            self._log_pos = f.tell()
+        if chunk:
+            for line in chunk.decode("utf-8", "ignore").splitlines():
+                m = RE_PROMPT_EVAL.search(line)
+                if m:
+                    try:
+                        self._log_pre_tot += int(m.group(2))
+                    except ValueError:
+                        pass
+                    continue
+                m = RE_EVAL_LINE.search(line)
+                if m:
+                    try:
+                        self._log_dec_tot += int(m.group(2))
+                    except ValueError:
+                        pass
+        return chunk[-65536:]
+
+    def _on_live_speed(self, v):
+        """悬浮窗同款实时解码速度信号 → 速度块第一行。"""
+        self._live_dec = float(v or 0.0)
 
     def _refresh_cpu_temp(self):
         """ACPI 热区温度（root/wmi）：Windows 无驱动时唯一来源，取最热的一个热区。
@@ -368,13 +446,16 @@ class StatsPanel(QWidget):
     def _on_sample(self, d):
         self._busy = False
         smi = d.get("smi") or {}
-        # 1) 速度：上次请求的解码 / 预填充均速
-        dec, pre = d.get("speed_dec"), d.get("speed_pre")
-        self._rings["speed"].push(dec)
-        st = worst([classify("speed_dec", dec), classify("speed_pre", pre)])
-        self.tiles["speed"].apply(
-            ("%.1f" % dec) if dec else "—",
-            t('输入 {0} · 上次请求').format("{:,.0f}".format(pre) if pre else "—"),
+        # 1) 速度：四行表——当前输出 / 输出总量 / 当前输入 / 输入总量
+        cur_out = d.get("cur_out") or 0.0
+        cur_in = d.get("cur_in") or 0.0
+        tot_out = d.get("tot_out") or 0
+        tot_in = d.get("tot_in") or 0
+        self._rings["speed"].push(cur_out)
+        st = worst([classify("speed_dec", cur_out), classify("speed_pre", cur_in)])
+        self.tiles["speed"].apply_table(
+            ["%.1f tok/s" % cur_out, "{:,.0f}".format(tot_out),
+             "%.1f tok/s" % cur_in, "{:,.0f}".format(tot_in)],
             st, [(self._rings["speed"].values(), COLORS[st])])
         # 2) GPU：主行显存当前/总量，第二行 显存% · 算力%
         if smi:

@@ -421,9 +421,17 @@ class MainWindow(MenuAboutMixin, ConfigIOMixin, AppPrefsMixin, TrayPillMixin, Ag
             self.cfg,
             log_dir_getter=lambda: self.monitor.log_dir,
             ad_path=os.path.join(self.resource_dir, "assets", "ad.png"),
-            on_mode_change=self.save_config)
+            on_mode_change=self.save_config,
+            monitor=self.monitor)
         btns = QHBoxLayout()
-        btns.addLayout(btn_grid)
+        # 按钮网格垂直居中于固定高度顶栏（PyQt6 addLayout 不收对齐参数，用容器夹 stretch）
+        grid_host = QWidget()
+        gh = QVBoxLayout(grid_host)
+        gh.setContentsMargins(0, 0, 0, 0)
+        gh.addStretch(1)
+        gh.addLayout(btn_grid)
+        gh.addStretch(1)
+        btns.addWidget(grid_host)
         btns.addSpacing(8)
         btns.addWidget(self.stats_panel, 1)
         # 顶栏（10 按钮 + 统计面板/广告）高度固定：纵向拉伸只由 splitter 吸收
