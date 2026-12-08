@@ -134,11 +134,11 @@ Download from the [Releases](https://github.com/lop008/llama-gui-launcher/releas
 
 | File | Description |
 |------|-------------|
-| `LLama-Launcher-v0.6.8-win-x64.zip` | **Single-file** build (x64, ~47 MB) — extract and double-click `LLama-Launcher.exe`. First launch is slower (it unpacks to a temp dir, a few seconds); some antivirus may flag single-file executables — add an exception if needed. |
-| `LLama-Launcher-v0.6.8-win-x64-portable.zip` | **Portable** build (x64) — extract and run `LLama-Launcher.exe`; starts faster, no self-extraction. |
-| `LLama-Launcher-v0.6.8-win-arm64.zip` | **Single-file** build (ARM64) — for Snapdragon laptops / Windows on ARM; extract and run. |
-| `LLama-Launcher-v0.6.8-win-arm64-portable.zip` | **Portable** build (ARM64) — extract and run. |
-| `Arm64.bat` | **One-click launcher for ARM64** — put it next to the exe and double-click; it always picks the arm64 build even if an x64 exe sits in the same folder (`一键启动.bat` is the x64 counterpart and prefers x64). |
+| `LLama-Launcher-v0.7.0-win-x64.zip` | **Single-file** build (x64, ~47 MB) — extract and double-click `LLama-Launcher.exe`. First launch is slower (it unpacks to a temp dir, a few seconds); some antivirus may flag single-file executables — add an exception if needed. |
+| `LLama-Launcher-v0.7.0-win-x64-portable.zip` | **Portable** build (x64) — extract and run `LLama-Launcher.exe`; starts faster, no self-extraction. |
+
+> From **v0.7.0** on, releases ship **x64 only** by default; ARM64 packages and `Arm64.bat` are
+> produced on request only (the v0.6.x releases shipped four packages plus the ARM launcher script).
 
 > Updating **from v0.6.7 or older through the in-app updater** first lands as a portable folder under the
 > old file name: the old updater only knows extension-based package selection, and every package is a `.zip`
