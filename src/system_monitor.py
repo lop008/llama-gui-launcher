@@ -232,6 +232,35 @@ def parse_log_tail_speed(data):
     return None
 
 
+def parse_log_prefill_current(data):
+    """当前输入（预填充）速度：尾部新鲜的 prompt processing 进度行（≤8 秒）取实时
+    速率；否则退到最近一条 prompt eval 行的均速；都没有返回 None。
+    """
+    try:
+        text = data.decode("utf-8", "ignore")
+    except Exception:
+        return None
+    lines = text.splitlines()[-200:]
+    for line in reversed(lines):
+        m = RE_PROMPT_PROG.search(line)
+        if not m:
+            continue
+        ts = RE_LOG_TS.search(line)
+        if not ts:
+            continue
+        try:
+            t = time.mktime(time.strptime(ts.group(1), "%Y-%m-%d %H:%M:%S"))
+        except (ValueError, OverflowError):
+            continue
+        if time.time() - t > 8:
+            continue
+        try:
+            return float(m.group(1))
+        except ValueError:
+            continue
+    return parse_log_request_stats(data)[1]
+
+
 # ---------------------------------------------------------------- 监控器
 class SystemMonitor(QObject):
     cpu_changed = pyqtSignal(float)                 # 进程/系统 CPU（状态栏用）
