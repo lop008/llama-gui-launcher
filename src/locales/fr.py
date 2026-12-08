@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 STRINGS = {
+    "每 30 秒自动轮换：数据面板 ⇄ 广告；手动切换立即生效并记住选择": "Bascule automatiquement toutes les 30 s entre le panneau de données et la publicité ; le basculement manuel s'applique immédiatement et est mémorisé",
     "颜色语义：绿=有效 蓝=运行 橙=紧张 红=危机 紫=报错": "Sémantique des couleurs : vert = OK, bleu = en cours, orange = tendu, rouge = critique, violet = erreur",
     "速度": "Vitesse",
     "输出（解码）与输入（预填充）速度：运行日志里的每请求均速（上次请求），请求跑完才更新一次；空闲时显示上一请求的值。": "Vitesse de sortie (décodage) et d'entrée (prefill) : moyennes par requête tirées du journal d'exécution (requête précédente) ; mise à jour à chaque requête terminée ; à l'arrêt, valeurs de la requête précédente.",
@@ -7,7 +8,6 @@ STRINGS = {
     "系统内存占用量与比率（psutil）。": "Utilisation de la mémoire système et son ratio (psutil).",
     "GPU 温度（nvidia-smi）与 CPU 温度（ACPI 热区参考值，非封装温度：Windows 无驱动拿不到更准的）；每 2 秒。": "Température GPU (nvidia-smi) et CPU (valeur de référence de zone thermique ACPI, pas celle du boîtier : Windows n'a pas de source plus précise sans pilote) ; toutes les 2 s.",
     "统计 ⇄ 广告": "Stats⇄Pub",
-    "在广告与状态统计之间切换；选择会被记住": "Bascule entre la publicité et les statistiques d'état ; le choix est mémorisé",
     "输入 {0} · 上次请求": "Entrée {0} · requête précédente",
     "显存 {0:.1f}/{1:.1f} GB": "VRAM {0:.1f}/{1:.1f} Go",
     "占比 {0:.0f} %": "Part {0:.0f} %",
