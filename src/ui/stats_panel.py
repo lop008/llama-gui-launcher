@@ -16,7 +16,7 @@ import subprocess
 import threading
 import time
 
-from PyQt6.QtCore import QPointF, Qt, QTimer, pyqtSignal
+from PyQt6.QtCore import QPointF, QRectF, Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QColor, QPainter, QPen, QPolygonF
 from PyQt6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget,
@@ -38,7 +38,8 @@ SMI_FIELDS = ("utilization.gpu,memory.used,memory.total,temperature.gpu")
 
 STRIP_H = 84       # 顶栏固定高度基准（100% 字号）
 TILE_MIN_W = 128   # 单块豆腐最小宽度基准
-SPARK_H = 10       # 迷你曲线高度基准
+SPARK_MIN_H = 22   # 迷你曲线高度底线基准（实际高度由布局拉伸吃剩余空间）
+STRIP_BTN_W = 26   # 竖条切换按钮宽度基准
 TILE_KEYS = ("speed", "gpu", "mem", "temp")
 TITLES = {"speed": t('速度'), "gpu": t('GPU'), "mem": t('内存'), "temp": t('温度')}
 TIPS = {
@@ -60,9 +61,9 @@ class SparkLine(QWidget):
         self._color = COLORS["green"]
         sp = self.sizePolicy()
         sp.setHorizontalPolicy(QSizePolicy.Policy.Expanding)
-        sp.setVerticalPolicy(QSizePolicy.Policy.Fixed)
+        sp.setVerticalPolicy(QSizePolicy.Policy.Expanding)
         self.setSizePolicy(sp)
-        self.setFixedHeight(ui_min(SPARK_H))
+        self.setMinimumHeight(ui_min(SPARK_MIN_H))
 
     def set_data(self, vals, color):
         self._vals = list(vals)
@@ -89,8 +90,36 @@ class SparkLine(QWidget):
         p.drawPolyline(poly)
 
 
+class VTextButton(QPushButton):
+    """竖条切换按钮：文字逐字直立竖排，字号按条高自适应。
+
+    QPushButton 自带的是横排文字，竖条里会被裁掉；这里清空文字只借它的背景 /
+    悬停 / 按下态，paintEvent 里把译文逐字堆叠画到中间。空格不入行；行数多时
+    自动缩字号（下限 8px），保证任何语言都不裁切。
+    """
+
+    def __init__(self, text, parent=None):
+        super().__init__("", parent)
+        self._lines = [c for c in text if c != " "]
+
+    def paintEvent(self, ev):
+        super().paintEvent(ev)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        n = max(1, len(self._lines))
+        base = p.font().pointSizeF() or 10
+        size = min(base, max(8.0, (self.height() - 8) / n))
+        f = p.font()
+        f.setPointSizeF(size)
+        p.setFont(f)
+        line_h = self.height() / n
+        for i, ch in enumerate(self._lines):
+            p.drawText(QRectF(0, i * line_h, self.width(), line_h),
+                       Qt.AlignmentFlag.AlignCenter, ch)
+
+
 class Tile(QFrame):
-    """一块豆腐：标题 / 状态圆点 / 主数字 / 副数字 / 迷你曲线。"""
+    """一块豆腐：标题与主数字同一行，副数字一行，迷你曲线吃剩全部高度。"""
 
     def __init__(self, key, parent=None):
         super().__init__(parent)
@@ -98,27 +127,27 @@ class Tile(QFrame):
         self._state = "green"
         lay = QVBoxLayout(self)
         lay.setContentsMargins(8, 6, 8, 6)
-        lay.setSpacing(2)
-        top = QHBoxLayout()
-        top.setSpacing(4)
+        lay.setSpacing(3)
+        row1 = QHBoxLayout()
+        row1.setSpacing(4)
         self.title_lab = QLabel(TITLES[key])
         self.title_lab.setObjectName("Muted")
-        top.addWidget(self.title_lab)
-        top.addStretch(1)
-        self.dot = QLabel()
-        self.dot.setFixedSize(8, 8)
-        top.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignTop)
-        lay.addLayout(top)
+        row1.addWidget(self.title_lab)
+        row1.addStretch(1)
         self.main_lab = QLabel("—")
         f = self.main_lab.font()
         f.setBold(True)
         self.main_lab.setFont(f)
-        lay.addWidget(self.main_lab)
+        row1.addWidget(self.main_lab)
+        self.dot = QLabel()
+        self.dot.setFixedSize(8, 8)
+        row1.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignVCenter)
+        lay.addLayout(row1)
         self.sub_lab = QLabel("—")
         self.sub_lab.setObjectName("Muted")
         lay.addWidget(self.sub_lab)
         self.spark = SparkLine()
-        lay.addWidget(self.spark)
+        lay.addWidget(self.spark, 1)          # 曲线吃掉剩余高度（设计升级：给图形让位）
         self._apply_state()
 
     def _apply_state(self):
@@ -134,7 +163,7 @@ class Tile(QFrame):
 
     def relayout(self):
         self.setMinimumWidth(ui_min(TILE_MIN_W))
-        self.spark.setFixedHeight(ui_min(SPARK_H))
+        self.spark.setMinimumHeight(ui_min(SPARK_MIN_H))
 
 
 class StatsPanel(QWidget):
@@ -159,13 +188,8 @@ class StatsPanel(QWidget):
         lay = QHBoxLayout(self)
         lay.setContentsMargins(0, 0, 0, 0)
         lay.setSpacing(8)
-        self.title_lab = QLabel(t('状态统计'))
-        f = self.title_lab.font()
-        f.setBold(True)
-        self.title_lab.setFont(f)
-        self.title_lab.setToolTip(
-            t('颜色语义：绿=有效 蓝=运行 橙=紧张 红=危机 紫=报错'))
-        lay.addWidget(self.title_lab)
+        # 标题不写（用户 12-08 定：状态统计不用写）；色标语义挂面板 tooltip
+        self.setToolTip(t('颜色语义：绿=有效 蓝=运行 橙=紧张 红=危机 紫=报错'))
 
         self.tiles_box = QWidget()
         tl = QHBoxLayout(self.tiles_box)
@@ -196,8 +220,9 @@ class StatsPanel(QWidget):
                 "background:#0a1322; color:#2f5a75; border:1px dashed #1d4f7a; font-size:12px;")
         lay.addWidget(self.label_ad, 1)
 
-        self.btn_toggle = QPushButton(t('统计 ⇄ 广告'))
+        self.btn_toggle = VTextButton(t('统计 ⇄ 广告'))
         self.btn_toggle.setToolTip(t('在广告与状态统计之间切换；选择会被记住'))
+        self.btn_toggle.setFixedWidth(ui_min(STRIP_BTN_W))
         self.btn_toggle.clicked.connect(self._toggle_mode)
         lay.addWidget(self.btn_toggle, 0, Qt.AlignmentFlag.AlignVCenter)
 
@@ -395,11 +420,13 @@ class StatsPanel(QWidget):
     def relayout(self):
         for tile in self.tiles.values():
             tile.relayout()
+        self.btn_toggle.setFixedWidth(ui_min(STRIP_BTN_W))
 
     def strip_height(self):
         """顶栏固定高度（随字号缩放）。"""
         return ui_min(STRIP_H)
 
     def min_width_floor(self):
-        """窗口最小宽度兜底：边距 + 按钮网格 + 间距 + 4 块豆腐（保证数据展现完整）。"""
-        return 16 + 632 + 8 + 4 * ui_min(TILE_MIN_W) + 3 * 8
+        """窗口最小宽度兜底：边距 + 按钮网格 + 间距 + 4 块豆腐 + 竖条（保证数据展现完整）。"""
+        return (16 + 632 + 8 + 4 * ui_min(TILE_MIN_W) + 3 * 8
+                + ui_min(STRIP_BTN_W) + 8)

@@ -1,13 +1,12 @@
 # -*- coding: utf-8 -*-
 STRINGS = {
-    "状态统计": "Estadísticas de estado",
     "颜色语义：绿=有效 蓝=运行 橙=紧张 红=危机 紫=报错": "Semántica de color: verde = OK, azul = en ejecución, naranja = tensión, rojo = crítico, morado = error",
     "速度": "Velocidad",
     "输出（解码）与输入（预填充）速度：运行日志里的每请求均速（上次请求），请求跑完才更新一次；空闲时显示上一请求的值。": "Velocidad de salida (decodificación) y entrada (prefill): promedios por solicitud del registro de ejecución (solicitud anterior); se actualiza al terminar cada solicitud; en reposo muestra los valores de la anterior.",
     "GPU 核心利用率与显存占用（nvidia-smi，每 2 秒）；紫色 = nvidia-smi 读取失败。": "Uso de núcleos GPU y VRAM (nvidia-smi, cada 2 s); morado = fallo de lectura de nvidia-smi.",
     "系统内存占用量与比率（psutil）。": "Uso de memoria del sistema y proporción (psutil).",
     "GPU 温度（nvidia-smi）与 CPU 温度（ACPI 热区参考值，非封装温度：Windows 无驱动拿不到更准的）；每 2 秒。": "Temperatura de GPU (nvidia-smi) y de CPU (valor de referencia de zona térmica ACPI, no la del encapsulado: Windows no tiene fuente más precisa sin controlador); cada 2 s.",
-    "统计 ⇄ 广告": "Estadísticas ⇄ Anuncio",
+    "统计 ⇄ 广告": "Estad⇄Anun",
     "在广告与状态统计之间切换；选择会被记住": "Alterna entre el anuncio y las estadísticas de estado; la elección se recuerda",
     "输入 {0} · 上次请求": "Entrada {0} · solicitud anterior",
     "显存 {0:.1f}/{1:.1f} GB": "VRAM {0:.1f}/{1:.1f} GB",
