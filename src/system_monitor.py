@@ -121,7 +121,47 @@ RE_EVAL_LINE = re.compile(
 # 预填充进度行：prompt processing, n_tokens = 322, ... / 55.86 tokens per second
 RE_PROMPT_PROG = re.compile(
     r'prompt processing.*?([\d.]+)\s*tokens per second', re.IGNORECASE)
+# 每请求预填充均速行：prompt eval time = 123.45 ms / 555 tokens ( 4501.23 tokens per second)
+# （与 RE_EVAL_LINE 的 (?<!prompt ) 回看互补：那条排掉 prompt eval，这条只认 prompt eval）
+RE_PROMPT_EVAL = re.compile(
+    r'prompt eval time\s*=\s*([\d.]+)\s*ms\s*/\s*(\d+)\s*(?:runs?|tokens?)',
+    re.IGNORECASE)
 RE_LOG_TS = re.compile(r'\[(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\]')
+
+
+def parse_log_request_stats(data):
+    """从运行日志字节推算最近一次请求的「解码 / 预填充」均速（状态统计面板口径）。
+
+    倒序扫最近 200 行，两种行各取第一条命中；返回 (解码, 预填充)，未命中为 None。
+    口径与 parse_log_tail_speed 的 eval 行一致：tokens / (ms / 1000)。
+    """
+    try:
+        text = data.decode("utf-8", "ignore")
+    except Exception:
+        return None, None
+    dec = pre = None
+    for line in reversed(text.splitlines()[-200:]):
+        if dec is None:
+            m = RE_EVAL_LINE.search(line)
+            if m:
+                try:
+                    ms, n = float(m.group(1)), int(m.group(2))
+                    if ms > 0 and n > 0:
+                        dec = n / (ms / 1000.0)
+                except ValueError:
+                    pass
+        if pre is None:
+            m = RE_PROMPT_EVAL.search(line)
+            if m:
+                try:
+                    ms, n = float(m.group(1)), int(m.group(2))
+                    if ms > 0 and n > 0:
+                        pre = n / (ms / 1000.0)
+                except ValueError:
+                    pass
+        if dec is not None and pre is not None:
+            break
+    return dec, pre
 
 
 def parse_metrics_generated(text):

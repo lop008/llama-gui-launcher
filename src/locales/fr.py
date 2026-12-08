@@ -1,5 +1,17 @@
 # -*- coding: utf-8 -*-
 STRINGS = {
+    "状态统计": "Statistiques d'état",
+    "颜色语义：绿=有效 蓝=运行 橙=紧张 红=危机 紫=报错": "Sémantique des couleurs : vert = OK, bleu = en cours, orange = tendu, rouge = critique, violet = erreur",
+    "速度": "Vitesse",
+    "输出（解码）与输入（预填充）速度：运行日志里的每请求均速（上次请求），请求跑完才更新一次；空闲时显示上一请求的值。": "Vitesse de sortie (décodage) et d'entrée (prefill) : moyennes par requête tirées du journal d'exécution (requête précédente) ; mise à jour à chaque requête terminée ; à l'arrêt, valeurs de la requête précédente.",
+    "GPU 核心利用率与显存占用（nvidia-smi，每 2 秒）；紫色 = nvidia-smi 读取失败。": "Utilisation des cœurs GPU et VRAM (nvidia-smi, toutes les 2 s) ; violet = échec de lecture nvidia-smi.",
+    "系统内存占用量与比率（psutil）。": "Utilisation de la mémoire système et son ratio (psutil).",
+    "GPU 温度（nvidia-smi）与 CPU 温度（ACPI 热区参考值，非封装温度：Windows 无驱动拿不到更准的）；每 2 秒。": "Température GPU (nvidia-smi) et CPU (valeur de référence de zone thermique ACPI, pas celle du boîtier : Windows n'a pas de source plus précise sans pilote) ; toutes les 2 s.",
+    "统计 ⇄ 广告": "Stats ⇄ Pub",
+    "在广告与状态统计之间切换；选择会被记住": "Bascule entre la publicité et les statistiques d'état ; le choix est mémorisé",
+    "输入 {0} · 上次请求": "Entrée {0} · requête précédente",
+    "显存 {0:.1f}/{1:.1f} GB": "VRAM {0:.1f}/{1:.1f} Go",
+    "占比 {0:.0f} %": "Part {0:.0f} %",
     "自定义对话模板:": "Modèle de conversation personnalisé :",
     "附加参数:": "Arguments supplémentaires :",
     "留空 = 使用模型内置模板": "Vide = utiliser le modèle intégré du modèle",

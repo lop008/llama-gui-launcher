@@ -9,6 +9,8 @@ DEFAULTS = {
     "language": "auto",
     # 界面字号缩放倍数（Ctrl+滚轮调，0.8~1.8；1.0=主题出厂默认，不改默认字号本身）
     "ui_scale": 1.0,
+    # 顶栏右侧面板模式（广告位改造 v0.6.10）：stats=状态统计豆腐块 / ad=原广告图
+    "side_panel_mode": "stats",
     "llama_dir": "",
     "launcher_exe": "",
     "data_dir": "",

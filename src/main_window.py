@@ -30,6 +30,7 @@ from .ui.tray_pill import TrayPillMixin
 from .ui.app_prefs import AppPrefsMixin
 from .ui.config_io import ConfigIOMixin
 from .ui.menu_about import MenuAboutMixin
+from .ui.stats_panel import StatsPanel
 from .ui.moe_flow import MoeFlowMixin
 
 try:
@@ -124,6 +125,7 @@ class MainWindow(MenuAboutMixin, ConfigIOMixin, AppPrefsMixin, TrayPillMixin, Ag
         self._restore_geometry()
         self._setup_tray()
         self.monitor.start()
+        self.stats_panel.start()
 
         # 后台检测本地 llama-server 版本，完成后更新标题栏
         self._llama_ver_worker = _LlamaVersionWorker(self._launcher_exe(), self)
@@ -413,25 +415,22 @@ class MainWindow(MenuAboutMixin, ConfigIOMixin, AppPrefsMixin, TrayPillMixin, Ag
                 _b.setFixedHeight(36)
                 btn_grid.addWidget(_b, _r, _c)
 
-        # ---- 广告位占位符（按钮网格右侧，横向铺满、纵向等比不拉伸）----
-        self.label_ad = _AspectImageLabel()
-        self.label_ad.setMinimumWidth(160)
-        self.label_ad.setMinimumHeight(40)
-        self.label_ad.setToolTip(t('广告位。放入 assets/ad.png 即可替换为你的图片（按宽度等比缩放，不会纵向拉伸）。'))
-        ad_path = os.path.join(self.resource_dir, "assets", "ad.png")
-        pm = QPixmap(ad_path) if os.path.isfile(ad_path) else QPixmap()
-        if not pm.isNull():
-            self.label_ad.set_source_pixmap(pm)
-        else:
-            self.label_ad.setText(t('广告位'))
-            self.label_ad.setStyleSheet(
-                "background:#0a1322; color:#2f5a75; border:1px dashed #1d4f7a; font-size:12px;")
-        # C1: 广告位放在按钮网格右侧，横向填充剩余空间（不参与双排网格）
+        # ---- 状态统计面板（广告位改造）：横排豆腐块 + 迷你曲线 + 广告⇄统计切换 ----
+        # 广告图、切换按钮、最小宽度兜底都收进面板；顶栏高度固定（见下面 strip）
+        self.stats_panel = StatsPanel(
+            self.cfg,
+            log_dir_getter=lambda: self.monitor.log_dir,
+            ad_path=os.path.join(self.resource_dir, "assets", "ad.png"),
+            on_mode_change=self.save_config)
         btns = QHBoxLayout()
         btns.addLayout(btn_grid)
         btns.addSpacing(8)
-        btns.addWidget(self.label_ad, 1)
-        root.addLayout(btns)
+        btns.addWidget(self.stats_panel, 1)
+        # 顶栏（10 按钮 + 统计面板/广告）高度固定：纵向拉伸只由 splitter 吸收
+        self.strip = QWidget()
+        self.strip.setLayout(btns)
+        self.strip.setFixedHeight(self.stats_panel.strip_height())
+        root.addWidget(self.strip)
 
         # ---- 状态栏（左侧：当前模型路径；右侧：监控指标 + 主题切换灯泡）----
         sb = self.statusBar()
