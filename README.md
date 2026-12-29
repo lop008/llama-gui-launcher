@@ -28,7 +28,7 @@ A GUI launcher for llama.cpp local large language models. It turns the whole wor
 
 - `config.json` adds top-level `agent_default_tool` (empty string by default; old configs auto-migrate).
 - Seven locale tables updated with all v0.8.0 keys (AST scan of every `t()` key has zero misses).
-- All four PyInstaller specs include `agent_config.example.json` in `datas`.
+- Both x64 PyInstaller specs include `agent_config.example.json` in `datas`.
 
 ## Previous release v0.7.5
 
@@ -157,8 +157,7 @@ Download from the [Releases](https://github.com/lop008/llama-gui-launcher/releas
 | `LLama-Launcher-v0.7.5-win-x64.zip` | **Single-file** build (x64, ~47 MB) — extract and double-click `LLama-Launcher.exe`. First launch is slower (it unpacks to a temp dir, a few seconds); some antivirus may flag single-file executables — add an exception if needed. |
 | `LLama-Launcher-v0.7.5-win-x64-portable.zip` | **Portable** build (x64) — extract and run `LLama-Launcher.exe`; starts faster, no self-extraction. |
 
-> From **v0.7.0** on, releases ship **x64 only** by default; ARM64 packages and `Arm64.bat` are
-> produced on request only (the v0.6.x releases shipped four packages plus the ARM launcher script).
+> Releases ship **Windows x64 only** (single-file + portable). ARM64 packages and `Arm64.bat` are no longer provided.
 
 > Updating **from v0.6.7 or older through the in-app updater** first lands as a portable folder under the
 > old file name: the old updater only knows extension-based package selection, and every package is a `.zip`

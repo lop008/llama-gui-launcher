@@ -1,4 +1,4 @@
-@echo off
+﻿@echo off
 title LLama Launcher - One Click Start
 cd /d "%~dp0"
 
@@ -9,7 +9,7 @@ rem    desktop shortcuts keep working across releases. Older build
 rem    names (LLama(name)-win-x64.exe) are still matched for one
 rem    major version. x64 is tried first on purpose: an arm64 build
 rem    may sit in the same folder and must not win by alphabetical
-rem    order. Arm64.bat is the counterpart that prefers arm64.
+rem    order. x64 first; ARM64 launcher script has been removed.
 rem ==========================================================
 setlocal enabledelayedexpansion
 set "APP_EXE="

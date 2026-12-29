@@ -128,7 +128,7 @@ $env:LLAMA_LAUNCHER_NO_UPDATE_CHECK = '1'
 ## 四、产物清单
 
 - 源码：`src/agent_support.py`、`src/ui/agent_dialogs.py`、`src/ui/agent_tools.py`、`src/ui/launch_flow.py`、`src/bat_validator.py`、`src/main_window.py`、`src/config.py`、`src/__init__.py`、`src/locales/*.py`
-- 样例与打包：`agent_config.example.json`、`LLama启动器-win-x64.spec`、`LLama启动器-win-x64-portable.spec`、`LLama启动器-win-arm64.spec`、`LLama启动器-win-arm64-portable.spec`
+- 样例与打包：`agent_config.example.json`、`LLama启动器-win-x64.spec`、`LLama启动器-win-x64-portable.spec`
 - 测试：`tests/test_v080_agent.py`
 - 文档：`docs/new_features_v0.8.0.md`、`docs/fix_report_v0.8.0.md`、`README.md`、`README.zh-CN.md`、`CHANGELOG.md`、`RELEASE_NOTES.md`、`参数说明.md`
 

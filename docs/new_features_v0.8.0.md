@@ -329,8 +329,6 @@
 - 新增 `agent_config.example.json` 标准样例，并更新：
   - `LLama启动器-win-x64.spec`
   - `LLama启动器-win-x64-portable.spec`
-  - `LLama启动器-win-arm64.spec`
-  - `LLama启动器-win-arm64-portable.spec`
   四个打包规格均把样例加入 `datas`。
 
 ---
