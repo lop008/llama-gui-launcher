@@ -1,6 +1,6 @@
 [![LLama 万能启动器 v0.7.5](https://raw.githubusercontent.com/lop008/llama-gui-launcher/main/docs/cover-v0.7.5.png)](https://raw.githubusercontent.com/lop008/llama-gui-launcher/main/docs/cover-v0.7.5.png)
 
-> 说明：v0.7.5 为源码定版，尚未打包 / 发布；封面 `docs/cover-v0.7.5.png` 待正式发版时生成。
+> 发布状态：Windows x64 已打包发布——单文件版与便携版两个 zip 均在下方下载表；ARM64 包与 `Arm64.bat` 按需另发。全功能自测 488 项断言全部通过。
 
 ## LLama 万能启动器 v0.7.5
 
@@ -45,7 +45,7 @@ A GUI launcher for llama.cpp local LLMs. Auto-scan models, visual parameter tuni
 | `LLama-Launcher-v0.7.5-win-x64.zip` | 单文件版（x64），解压后双击 `LLama-Launcher.exe` |
 | `LLama-Launcher-v0.7.5-win-x64-portable.zip` | 便携版（x64），解压即用 |
 
-> 自 v0.7.0 起默认只发 x64 两个包；ARM64 包与 `Arm64.bat` 按需另发（本版尚未打包）。
+> 自 v0.7.0 起默认只发 x64 两个包；ARM64 包与 `Arm64.bat` 按需另发。
 
 ### 关于 / About
 

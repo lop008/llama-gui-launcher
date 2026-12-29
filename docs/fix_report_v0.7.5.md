@@ -1,7 +1,7 @@
 # LLama 万能启动器 v0.7.5 修复报告
 
 本轮处理用户提出的 **P0 3 条 + P1 15 条 + P2 4 条**，外加顺手补齐的真实缺陷与多语言缺口。
-当前状态：**已定版为 `0.7.5`（`src/__init__.py`）**；未单独发布的内部迭代 v0.7.1（下载页 / 更新页偏好落盘）与本报告全部改动一并并入 v0.7.5。本轮未打包、未推送、未创建 Release（用户未要求发布动作）。
+当前状态：**已定版为 `0.7.5`（`src/__init__.py`）**；未单独发布的内部迭代 v0.7.1（下载页 / 更新页偏好落盘）与本报告全部改动一并并入 v0.7.5。本版已完成 x64 两包（单文件 + 便携）打包、封面生成、推送与 GitHub Release 发布。
 
 验证口径：工作区自测套件 `test_v075.py` **120 项断言全部通过**；离屏 GUI 冒烟启动通过（`_gather_server_cfg` 正常返回，加载模式下拉 7 项、统一 KV 下拉 3 项）；七张语言表扫描 1336 个 `t()` key，**缺失 0**。
 
@@ -110,7 +110,7 @@
 
 - `--spec-type` 仍为界面单选，未做多类型组合 UI；组合场景可在「附加参数」写 `--spec-type a,b` 并把「投机方式」选为不启用（启动器不再额外下发 `--spec-type`）。
 - 新参数中 `--no-chat-input-special`、`--tools`、`--n-cpu-ffn`、`--moe-cache-fit`、`--moe-cache-host-mib` 采用 strict 门控：本机 `llama-server --help` 缓存未预热或找不到可执行文件时不会下发，需等待后台预热完成或升级引擎后再在预览中确认。
-- 引擎升级（下载 / 安装新版 llama.cpp）由用户自行处理；本轮未打包、未推送、未创建 Release，`docs/cover-v0.7.5.png` 未生成、`docs/screenshots/` 未重拍。
+- 引擎升级（下载 / 安装新版 llama.cpp）由用户自行处理；本版已生成 `docs/cover-v0.7.5.png` 并打包发布 x64 两个 zip（单文件 + 便携），ARM64 包按需另发；`docs/screenshots/` 沿用脱敏后的 main/advanced，未单独重拍。
 - `docs/参数说明.html` 属本地隐私文件，不入库、未同步。
 
 ## 交付清单（本版实际产出）
@@ -120,7 +120,7 @@
 | 代码 | `src/cmd_builder.py`、`src/launch_advisor.py`、`src/config.py`、`src/ui/layout_basic.py`、`src/ui/config_io.py`、`src/ui/bat_io.py`、`src/main_window.py`、`src/cmd_explainer.py`、`src/bat_validator.py`、`src/system_monitor.py`、`src/llama_updater.py`、`src/updater_tab.py`、`src/__init__.py`、`src/locales/{zh_tw,en,ja,ko,ru,es,fr}.py` |
 | 测试 | 工作区 `test_v075.py`（120 项断言，不入库） |
 | 文档 | `README.md` / `README.zh-CN.md` / `CHANGELOG.md` / `RELEASE_NOTES.md` / `参数说明.md` / `docs/fix_report_v0.7.5.md` / `docs/release_body_v0.7.5.md` |
-| 发版物料 | `docs/release_body_v0.7.5.md`（已写）；`docs/cover-v0.7.5.png`、`docs/screenshots/` 本版未生成（未打包 / 未发布） |
+| 发版物料 | `docs/release_body_v0.7.5.md`、`docs/cover-v0.7.5.png`、`release/LLama-Launcher-v0.7.5-win-x64.zip`、`release/LLama-Launcher-v0.7.5-win-x64-portable.zip`（均已上传 Release） |
 
 ---
 
