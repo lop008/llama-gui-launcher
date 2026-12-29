@@ -109,6 +109,7 @@ DEFAULTS = {
     },
     "tools": {},
     "last_agent_tool": "",
+    "agent_default_tool": "",
     "minimize_to_tray": True,
     # 启动时检测残留 llama-server 进程并提示（可在「高级参数」中重新开启）
     "check_residual": True,

@@ -48,7 +48,7 @@ a = Analysis(
     ['main.py'],
     pathex=[],
     binaries=[],
-    datas=[('assets', 'assets'), ('参数说明.md', '.')],
+    datas=[('assets', 'assets'), ('参数说明.md', '.'), ('agent_config.example.json', '.')],
     hiddenimports=['cryptography'],
     hookspath=[],
     hooksconfig={},

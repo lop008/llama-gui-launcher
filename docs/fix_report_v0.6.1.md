@@ -116,7 +116,7 @@ zh-TW / en / ja / ko / ru / es / fr  各 1014 条
 | 界面端到端 `_check_ui_fixes.py` | 15 项全 PASS |
 | `_i18n_missing.py` | 7 张表缺失 0 / 多余 0 |
 
-截图已按新界面重拍（`docs/screenshots/`）：`main.png` 六个页签描边清晰、视觉投影自动配对 `mmproj-F16.gguf (609.7 MB)`；`preview.png` 两栏拆解 + 完整命令行；`updater.png` 320 行版本、操作列「下载 / 进度 / 安装」完整不被裁；`download.png` 文件树列头可拖（脱敏检查：IP 显示 192.168.1.100，无 `C:\Users\...`）。
+截图已按新界面重拍（`docs/screenshots/`）：`main.png` 六个页签描边清晰、视觉投影自动配对 `mmproj-F16.gguf (609.7 MB)`；`preview.png` 两栏拆解 + 完整命令行；`updater.png` 320 行版本、操作列「下载 / 进度 / 安装」完整不被裁；`download.png` 文件树列头可拖（脱敏检查：IP 显示 192.168.1.100，无 `C:\Users\<用户名>`）。
 
 ## 改动文件
 

@@ -1,6 +1,36 @@
 # LLama 启动器 发布说明 / Release Notes
 
-> 最新版本 / Latest release: **v0.7.5** · 发布日期 / Released: 2026-12-29
+> 最新版本 / Latest release: **v0.8.0** · 发布日期 / Released: 2026-12-30
+
+---
+
+# LLama 启动器 v0.8.0 发布说明 / Release Notes
+
+> 本版已打包发布 Windows x64 两个 zip（单文件版 + 便携版）。核心是**内置小 Agent 能力**：右上角 **AI 对话**小窗（点击打开 / 再点隐藏）、Agent 工具页左侧面板、**启动文件修改建议（只读）**、工具检测高亮 / 立即打开、默认 Agent 工具、系统自定义升级（隐藏主窗体 + 进度小窗）、启动文件 **AI 分析**（自主分析 + 本机模型分析，单窗口报告 + 底部合理性体检合并）。以上能力均需服务运行后可用。详见 `docs/new_features_v0.8.0.md` 与 `docs/fix_report_v0.8.0.md`。
+
+## English (v0.8.0)
+
+- **AI Chat** at the top-right `AI Chat` button (click to open / click again to hide): role-separated paragraphs, "Thinking…" feedback, local-only multi-turn chat with current model context. It only advises; "Hand to Agent…" jumps to the read-only startup suggestions dialog.
+- **Agent Tools left panel**: Startup file suggestions, System custom upgrade, AI analyze launch file, readiness label, Open now, and default Agent tool selector.
+- **Startup file suggestions (read-only)**: `AgentFileSuggestDialog` picks a `.bat/.cmd/.ps1/.sh` startup script, asks the local model for structured advice (`【总体判断】/【修改建议】/【可选优化】/【注意事项】`), and shows it read-only with copy. It never writes, edits, or backs up files; OpenCode launch uses `OPENCODE_CONFIG_CONTENT` in memory. Sample config still shipped as `agent_config.example.json`.
+- **Tool readiness & default tool**: checks file exists, non-empty, executable extension; highlights passed rows in green; persists the default tool in `config.json` as `agent_default_tool`; the bottom Open Agent Tool button prefers it.
+- **System custom upgrade**: hides the main window behind a top-most progress mini window; asks the local model for a settings patch, validates whitelist / ranges / `ctx ≤ ctx_train` / `ubatch ≤ batch` / VRAM budget before applying; frozen keys such as `host/port/api_key/extra_args/chat_template` are never accepted from the model; falls back to safe local rules if the model fails; takes effect after restarting the service.
+- **AI analyze launch file**: hidden main window + progress mini window; waits for `/health == 200` before asking the local model; fixed prompt returns verdict, parameter details, problems, suggestions, uncertainties; results open in a single `AIAnalysisDialog` with verdict badge and the sanity-check table merged at the bottom (no line-by-line parser tab); output limit 4096 tokens; falls back to the self-analysis report if the model fails.
+- **Reasoning-model empty-reply fix**: per-request thinking disabled and `reasoning_content` fallback.
+- **Service gating**: all new actions are disabled while the service is not running; stopping the service hides the mini window and resets the toggle.
+- **Verification**: 148/148 dedicated tests passed (`tests/test_v080_agent.py`).
+
+## 中文
+
+- **AI 对话**：右上角 `AI 对话` 按键点击打开 / 再点隐藏；多轮对话按角色分段换行、显示“正在思考…”，自动附带当前模型 / 上下文 / GPU 层数 / KV 缓存 / 槽位 / 微批；只与本机 `llama-server` 通信，只给建议不直接改文件；可一键转到「启动文件修改建议」。
+- **Agent 工具页左侧面板**：启动文件修改建议、系统自定义升级、AI 分析启动文件、工具可启动性检测标签、立即打开、底部默认 Agent 工具。
+- **启动文件修改建议（只读）**：`AgentFileSuggestDialog` 选择 `.bat/.cmd/.ps1/.sh` 启动脚本，本机模型输出 `【总体判断】/【修改建议】/【可选优化】/【注意事项】`，只读展示并可复制；**不写盘、不改文件、不生成备份**；打开 OpenCode 继续用内存 `OPENCODE_CONFIG_CONTENT`，不改本地配置；仍附带 `agent_config.example.json` 样例。
+- **工具检测与默认工具**：检测文件存在、非空、扩展名合法；通过项绿色高亮并启用「立即打开」；默认工具写入 `config.json` 的 `agent_default_tool`，底部按钮优先按默认值打开。
+- **系统自定义升级**：隐藏主窗体 + 置顶进度小窗；本机模型给出参数补丁，经白名单、范围、`ctx ≤ ctx_train`、`ubatch ≤ batch`、显存预算校验后应用；`host/port/api_key/extra_args/chat_template` 等冻结项永不接受模型修改；模型失败用本地安全规则兜底；重启服务后生效。
+- **AI 分析启动文件**：隐藏主窗体 + 进度小窗，先等 `/health == 200` 再请求本机模型；固化五段输出 `【结论】/【参数详解】/【发现的问题】/【修改建议】/【不确定项】`；单窗口 `AIAnalysisDialog` 展示结论徽标与分段报告，**合理性体检合并在同一窗口底部**，移除逐行解析页；输出上限 4096 token；模型失败仍展示自主分析报告。
+- **推理模型空回复修复**：请求级关闭深度思考（`reasoning_effort=none` + `enable_thinking=false`），`content` 为空时回退 `reasoning_content`。
+- **服务门控**：服务未运行时相关按钮与菜单动作全部禁用，服务停止时小窗自动隐藏并复位。
+- **验证**：专项测试 `tests/test_v080_agent.py` **148/148 通过**。
 
 ---
 
@@ -41,7 +71,6 @@
 | `LLama-Launcher-v0.7.5-win-x64-portable.zip` | Portable build (x64) — extract and run |
 
 > Since v0.7.0, releases ship x64 only by default; ARM64 packages / `Arm64.bat` are separate.
-> v0.7.5 is finalized in source and has not been packaged or published yet.
 
 ## 中文
 

@@ -37,18 +37,20 @@ COLORS = {"green": "#3ddc84", "blue": "#4da3ff", "orange": "#f5a623",
 # 只采算力负载 / 显存 / 温度：功率不统计（用户 12-08 定：GPU 负载统计算力负载，不用统计功率）
 SMI_FIELDS = ("utilization.gpu,memory.used,memory.total,temperature.gpu")
 
-STRIP_H = 100      # 顶栏固定高度基准（100% 字号）；100 容纳速度块四行表形态
+STRIP_H = 100      # 顶栏固定高度基准（100% 字号）；100 容纳速度块两行紧凑表形态 + 迷你曲线
 TILE_MIN_W = 128   # 单块豆腐最小宽度基准
+SPEED_TILE_MIN_W = 148  # 速度块文字更小且分两行，略加宽避免「输出/总量 + 数值」挤在一起
+TABLE_FONT_PX = 11      # 速度块紧凑字号（全局 13px；两行后给底部迷你曲线留足高度）
 SPARK_MIN_H = 22   # 迷你曲线高度底线基准（实际高度由布局拉伸吃剩余空间）
 STRIP_BTN_W = 26   # 切换小图标按钮边长基准
 AUTO_FLIP_MS = 30000  # 数据面板 ⇄ 广告 自动轮换间隔（用户 12-08 定：30 秒）
 TILE_KEYS = ("speed", "gpu", "mem", "temp")
 TITLES = {"speed": t('速度'), "gpu": t('GPU'), "mem": t('内存'), "temp": t('温度')}
-ROW_LABELS = {"speed": [t('当前输出'), t('输出总量'), t('当前输入'), t('输入总量')]}
+# 速度块表式形态：两行，每行「方向 + 当前速度 + 总量」；t('总') 作总量前缀
+TABLE_LABELS = {"speed": ((t('输出'), t('总')), (t('输入'), t('总')))}
 TIPS = {
-    "speed": t('第一行当前输出（实时）、第二行输出总量、第三行当前输入（预填充实时速率，'
-               '无则上次请求均速）、第四行输入总量；总量是本次会话总量：模型打开后起算、'
-               '模型停止后清零。'),
+    "speed": t('第一行：输出实时速度与本次会话输出总量；第二行：输入实时速度（无则上次请求均速）'
+               '与本次会话输入总量。总量在模型打开后起算，模型停止后清零。'),
     "gpu": t('GPU 核心利用率与显存占用（nvidia-smi，每 2 秒）；紫色 = nvidia-smi 读取失败。'),
     "mem": t('系统内存占用量与比率（psutil）。'),
     "temp": t('GPU 温度（nvidia-smi）与 CPU 温度（ACPI 热区参考值，非封装温度：'
@@ -134,8 +136,9 @@ class ToggleIconButton(QPushButton):
 class Tile(QFrame):
     """一块豆腐：标题与主数字同行、副数字一行、迷你曲线吃剩全部高度。
 
-    table=True 时为表式块（速度块，用户 12-08 七轮定）：四行「标签+数值」，
-    状态点挂第一行右端；其余块保持大数字形态。
+    table=True 时为速度块（紧凑两行：输出行 / 输入行，每行「方向 + 当前速度 +
+    总量」），文字字号小于全局字号，把纵向空间让给底部迷你曲线；
+    其余块保持大数字形态。
     """
 
     def __init__(self, key, parent=None, table=False):
@@ -144,21 +147,31 @@ class Tile(QFrame):
         self.table = table
         self._state = "green"
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(6, 6, 6, 6)
-        lay.setSpacing(3)
+        if table:
+            lay.setContentsMargins(4, 4, 4, 4)
+            lay.setSpacing(2)
+        else:
+            lay.setContentsMargins(6, 6, 6, 6)
+            lay.setSpacing(3)
+        self._compact_labels = []
         if table:
             self.row_vals = []
-            for i in range(4):
+            # apply_table(vals) 顺序：当前输出、输出总量、当前输入、输入总量；
+            # 排成两行后仍按该顺序放入 row_vals，外部调用无需改动。
+            for row_i, (lab_cur, lab_tot) in enumerate(TABLE_LABELS[key]):
                 row = QHBoxLayout()
-                row.setSpacing(4)
-                lab = QLabel(ROW_LABELS[key][i])
-                lab.setObjectName("Muted")
-                row.addWidget(lab)
+                row.setSpacing(2)
+                lab_a = self._table_label(lab_cur, muted=True)
+                row.addWidget(lab_a)
+                val_a = self._table_label("—")
+                row.addWidget(val_a)
                 row.addStretch(1)
-                val = QLabel("—")
-                row.addWidget(val)
-                self.row_vals.append(val)
-                if i == 0:
+                lab_b = self._table_label(lab_tot, muted=True)
+                row.addWidget(lab_b)
+                val_b = self._table_label("—")
+                row.addWidget(val_b)
+                self.row_vals.extend([val_a, val_b])
+                if row_i == 0:
                     self.dot = QLabel()
                     self.dot.setFixedSize(8, 8)
                     row.addWidget(self.dot, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -186,7 +199,26 @@ class Tile(QFrame):
             lay.addWidget(self.sub_lab)
         self.spark = SparkLine()
         lay.addWidget(self.spark, 1)          # 曲线吃掉剩余高度（设计升级：给图形让位）
+        if table:
+            # 启动时 StatsPanel.relayout 未必立即调用，先把速度块最小宽度立住
+            self.setMinimumWidth(ui_min(SPEED_TILE_MIN_W))
         self._apply_state()
+
+    def _table_label(self, text, muted=False):
+        lab = QLabel(text)
+        if muted:
+            lab.setObjectName("Muted")
+        # 全局 QSS 的 QWidget{font-size:13px} 会覆盖 QFont，这里用内联字号确保
+        # 紧凑字号生效；只设 font-size 时会保留 Muted 的前景色。数字用 Segoe UI
+        # 比默认中文字体的拉丁字形窄，避免两行文字在窄块里横向裁切。
+        lab.setStyleSheet(self._table_css())
+        self._compact_labels.append(lab)
+        return lab
+
+    @staticmethod
+    def _table_css():
+        return ("font-family:'Segoe UI','Microsoft YaHei UI'; font-size:%dpx;"
+                % ui_min(TABLE_FONT_PX))
 
     def _apply_state(self):
         self.dot.setStyleSheet(
@@ -201,7 +233,8 @@ class Tile(QFrame):
         self.spark.set_series(series)
 
     def apply_table(self, vals, state, series):
-        """表式块：vals 为四行数值文本（顺序同 ROW_LABELS）。"""
+        """表式块：vals 顺序同前（当前输出、输出总量、当前输入、输入总量），
+        界面上合并为输出/输入两行显示。"""
         for lab, txt in zip(self.row_vals, vals):
             lab.setText(txt)
         self._state = state
@@ -209,7 +242,11 @@ class Tile(QFrame):
         self.spark.set_series(series)
 
     def relayout(self):
-        self.setMinimumWidth(ui_min(TILE_MIN_W))
+        self.setMinimumWidth(ui_min(SPEED_TILE_MIN_W if self.table else TILE_MIN_W))
+        if self._compact_labels:
+            css = self._table_css()
+            for lab in self._compact_labels:
+                lab.setStyleSheet(css)
         self.spark.setMinimumHeight(ui_min(SPARK_MIN_H))
 
 
@@ -577,5 +614,7 @@ class StatsPanel(QWidget):
 
     def min_width_floor(self):
         """窗口最小宽度兜底：边距 + 按钮网格 + 间距 + 4 块豆腐 + 竖条（保证数据展现完整）。"""
-        return (16 + 632 + 8 + 4 * ui_min(TILE_MIN_W) + 3 * 8
+        tiles_w = sum(ui_min(SPEED_TILE_MIN_W if k == "speed" else TILE_MIN_W)
+                      for k in TILE_KEYS)
+        return (16 + 632 + 8 + tiles_w + 3 * 8
                 + ui_min(STRIP_BTN_W) + 8)

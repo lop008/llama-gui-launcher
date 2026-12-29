@@ -31,6 +31,7 @@ from .bat_validator import (_FLAG_FLAGS, _PARAM_FLAGS, _resolve, _tokenize,
                             normalize_script, parse_script)
 from .gguf_reader import _quant_label, human_params, read_gguf_info
 from .i18n import t
+from . import prompts
 
 CREATE_NO_WINDOW = 0x08000000
 
@@ -813,24 +814,17 @@ def build_payload(script_path, machine, model, params, checks):
 
 _ICON = {"ok": "✔", "warn": "⚠", "fail": "✘"}
 
-_SYSTEM_PROMPT = (
-    "你是 llama.cpp 部署工程师。用户会给你一份本机启动文件的结构化体检数据"
-    "（CPU/内存/显存/磁盘 + 模型元数据 + 启动参数 + 已做的静态检查）。"
-    "请输出：\n"
-    "1) 结论：这份启动文件能不能正常跑，一句话；\n"
-    "2) 风险：按严重程度列出最多 4 条，每条说明依据的数字；\n"
-    "3) 建议改动：逐条给出「参数：改成什么 → 预期效果」，只提对本机确实有效的改动；\n"
-    "4) 如果数据不足以判断，直接说不足，不要编造硬件型号、显存数字或 llama.cpp 参数名。\n"
-    "用简体中文，总字数控制在 450 字以内，不要复述用户给的数据。")
+_SYSTEM_PROMPT = prompts.VALIDATE_ANALYSIS_SYSTEM_PROMPT
 
 
-def request_ai_report(base_url, payload, api_key="", model_id="", timeout=180,
-                      max_tokens=800):
-    """把体检数据交给**本机**正在运行的模型分析，返回 (报告文本, 错误)。
+def request_ai_report(base_url, payload, api_key="", model_id="", timeout=240,
+                      max_tokens=4096):
+    """把体检数据交给**本机**正在运行的模型做 AI 分析，返回 (报告文本, 错误)。
 
-    只在用户手动点「让模型分析」时调用；地址永远是本机 127.0.0.1 的
-    llama-server（由启动器管理），不外发。
-    `max_tokens` 是硬上限：小模型容易一路写到上下文耗尽，卡几分钟。
+    v0.8.0 修订：Qwen3.8 等推理模型默认输出 `reasoning_content`，`max_tokens=800`
+    会被思考吃光导致 `content` 为空（图三“AI 分析失败”的根因）。这里请求级关闭
+    深度思考（reasoning_effort=none / enable_thinking=false），并在 content 为空时
+    回退读取 reasoning_content，避免再次出现空回复。
     """
     # 传进来的可能是 http://127.0.0.1:8080，也可能已经带 /v1：两种都接，避免拼成 /v1/v1
     base = str(base_url or "").rstrip("/")
@@ -838,6 +832,9 @@ def request_ai_report(base_url, payload, api_key="", model_id="", timeout=180,
     body = {
         "temperature": 0.2,
         "max_tokens": int(max_tokens),
+        "stream": False,
+        "reasoning_effort": "none",
+        "chat_template_kwargs": {"enable_thinking": False},
         "messages": [
             {"role": "system", "content": _SYSTEM_PROMPT},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False, indent=1)},
@@ -855,9 +852,11 @@ def request_ai_report(base_url, payload, api_key="", model_id="", timeout=180,
     try:
         with opener.open(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode("utf-8", "replace"))
-        text = (((data.get("choices") or [{}])[0].get("message") or {}).get("content") or "").strip()
+        from .agent_support import message_text
+        msg = ((data.get("choices") or [{}])[0].get("message") or {})
+        text = message_text(msg)
         if not text:
-            return "", t('模型没有返回内容（可能上下文不够长或已达长度上限）')
+            return "", t('模型没有返回可见回答（若为推理模型，请确认服务已关闭深度思考）')
         return text, ""
     except urllib.error.HTTPError as exc:
         detail = ""

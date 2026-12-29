@@ -47,9 +47,9 @@ class MenuAboutMixin:
         self.act_import_bat = QAction(t('导入启动文件 (.bat)…'), self)
         self.act_import_bat.setToolTip(
             t('选择一个已有的 .bat/.cmd/.ps1/.sh/文本启动文件，解析其中的 llama-server 参数并应用到当前界面（模型、上下文、采样、对话模板等）'))
-        self.act_validate_bat = QAction(t('校验启动文件…'), self)
+        self.act_validate_bat = QAction(t('AI 分析启动文件…'), self)
         self.act_validate_bat.setToolTip(
-            t('检查启动文件里的参数是否还有效、有没有被 llama.cpp 废弃或改名，并评估显存/内存是否吃得住'))
+            t('检查启动文件里的参数是否还有效，并由本机模型直接做 AI 分析，给出可行性结论、参数详解与修改建议'))
         self.act_export_preview_bat = QAction(t('导出命令预览 (.bat)…'), self)
         self.act_export_preview_bat.setToolTip(
             t('把「命令预览」页里的完整命令行原样保存为 .bat 文件，可自选存储路径（功能 6）'))

@@ -4,7 +4,7 @@ import sys
 from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QCloseEvent, QFont, QPixmap
 from PyQt6.QtWidgets import (
-    QApplication, QCheckBox, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QMainWindow,
+    QApplication, QCheckBox, QComboBox, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QMainWindow,
     QMenu, QMessageBox, QPlainTextEdit, QPushButton, QSplitter, QSystemTrayIcon,
     QTabWidget, QTableWidget, QTextBrowser, QTreeWidget, QVBoxLayout, QWidget,
 )
@@ -82,8 +82,14 @@ class MainWindow(MenuAboutMixin, ConfigIOMixin, AppPrefsMixin, TrayPillMixin, Ag
         self._aux = []          # 视觉投影 / 投机草稿头 / 标定文件（不进主模型下拉框）
         self._scan_hint = ""    # 扫描后要提示的用户问题，优先于计数文案显示
         self._tools_found = {}
+        self._tools_ready = {}
         self._tool_rows = []
         self._last_selected_tool = None
+        self._agent_chat_dialog = None
+        self._agent_suggest_dialog = None
+        self._task_dialog = None
+        self._validate_dialog = None
+        self._task_running = False
         self._tray = None
         self._tray_act_pill = None
         self._tray_act_start = None
@@ -185,6 +191,15 @@ class MainWindow(MenuAboutMixin, ConfigIOMixin, AppPrefsMixin, TrayPillMixin, Ag
         self.label_llama_ver = QLabel(t('llama: 检测中…'))
         self.label_llama_ver.setObjectName("Muted")
         hero_row.addWidget(self.label_llama_ver)
+        # v0.8.0：右上角小工具按键 —— 点击打开 / 再点隐藏 AI 对话小窗
+        self.btn_agent_mini = QPushButton(t('AI 对话'))
+        self.btn_agent_mini.setCheckable(True)
+        self.btn_agent_mini.setProperty("variant", "ghost")
+        self.btn_agent_mini.setFixedHeight(26)
+        self.btn_agent_mini.setMinimumWidth(76)
+        self.btn_agent_mini.setToolTip(t('打开/隐藏 AI 对话小窗（先启动服务后可用）'))
+        self.btn_agent_mini.clicked.connect(self._toggle_agent_mini)
+        hero_row.addWidget(self.btn_agent_mini)
         hero.add_layout(hero_row)
         root.addWidget(hero)
 
@@ -268,7 +283,77 @@ class MainWindow(MenuAboutMixin, ConfigIOMixin, AppPrefsMixin, TrayPillMixin, Ag
         self.info_view.setOpenExternalLinks(True)
 
         tool_tab = QWidget()
-        tt = QVBoxLayout(tool_tab)
+        tmain = QHBoxLayout(tool_tab)
+        tmain.setContentsMargins(0, 0, 0, 0)
+        tmain.setSpacing(10)
+
+        # v0.8.0：左侧 Agent 操作区（启动文件只读修改建议；AI 分析；AI 调优；默认工具）
+        left_panel = QWidget()
+        left_panel.setFixedWidth(292)
+        lp = QVBoxLayout(left_panel)
+        lp.setContentsMargins(0, 0, 0, 0)
+        lp.setSpacing(8)
+        _agent_title = QLabel(t('Agent 启动文件建议'))
+        _agent_title.setObjectName("SectionTitle")
+        lp.addWidget(_agent_title)
+        _agent_tip = QLabel(t('只对启动脚本给出修改建议，不直接改写文件；AI 对话只给建议，AI 分析只出报告。启动服务后可用。'))
+        _agent_tip.setObjectName("Muted")
+        _agent_tip.setWordWrap(True)
+        lp.addWidget(_agent_tip)
+
+        self.btn_agent_suggest = QPushButton(t('启动文件修改建议'))
+        self.btn_agent_suggest.setProperty("variant", "primary")
+        self.btn_agent_suggest.setToolTip(
+            t('打开启动文件修改建议窗口：选择 .bat/.cmd/.ps1/.sh 启动脚本，由本机模型给出修改建议；'
+              '只读展示，不会改写或备份任何文件。'))
+        self.btn_agent_suggest.clicked.connect(self._open_startup_suggestions)
+        lp.addWidget(self.btn_agent_suggest)
+
+        self.btn_agent_upgrade = QPushButton(t('系统自定义升级'))
+        self.btn_agent_upgrade.setProperty("variant", "primary")
+        self.btn_agent_upgrade.setToolTip(
+            t('调用本机大模型分析当前模型与硬件，提出更合理的配置并在校验后应用；'
+              '只改本机支持且安全的参数。'))
+        self.btn_agent_upgrade.clicked.connect(self._system_custom_upgrade)
+        lp.addWidget(self.btn_agent_upgrade)
+
+        self.btn_agent_validate = QPushButton(t('AI 分析启动文件'))
+        self.btn_agent_validate.setProperty("variant", "ghost")
+        self.btn_agent_validate.setToolTip(
+            t('隐藏主窗体运行：先自主分析启动脚本，再由本机模型做 AI 分析，'
+              '结果汇总到启动文件校验报告。'))
+        self.btn_agent_validate.clicked.connect(self.open_bat_validator)
+        lp.addWidget(self.btn_agent_validate)
+
+        self.label_agent_ready = QLabel(t('正在检测工具…'))
+        self.label_agent_ready.setObjectName("Muted")
+        self.label_agent_ready.setWordWrap(True)
+        lp.addWidget(self.label_agent_ready)
+
+        self.btn_agent_open_ready = QPushButton(t('立即打开'))
+        self.btn_agent_open_ready.setProperty("variant", "primary")
+        self.btn_agent_open_ready.setEnabled(False)
+        self.btn_agent_open_ready.setToolTip(t('启动服务后，打开已通过检测的 Agent 工具'))
+        self.btn_agent_open_ready.clicked.connect(self._open_ready_agent_tool)
+        lp.addWidget(self.btn_agent_open_ready)
+
+        _default_lab = QLabel(t('底部「打开 Agent 工具」默认打开：'))
+        _default_lab.setObjectName("Muted")
+        _default_lab.setWordWrap(True)
+        lp.addWidget(_default_lab)
+        self.combo_default_agent_tool = QComboBox()
+        self.combo_default_agent_tool.setToolTip(t('选择底部按钮默认启动的 Agent 工具（无需每次手动选中）'))
+        self.combo_default_agent_tool.currentIndexChanged.connect(self._on_default_agent_tool_changed)
+        lp.addWidget(self.combo_default_agent_tool)
+        _ready_hint = QLabel(t('检测通过的工具会自动高亮，并启用「立即打开」；服务未启动时相关操作不可用。'))
+        _ready_hint.setObjectName("Muted")
+        _ready_hint.setWordWrap(True)
+        lp.addWidget(_ready_hint)
+        lp.addStretch(1)
+        tmain.addWidget(left_panel)
+
+        right_tools = QWidget()
+        tt = QVBoxLayout(right_tools)
         tt.setContentsMargins(0, 0, 0, 0)
         tool_bar = QHBoxLayout()
         tip = QLabel(t('双击行 = 打开；选中行后可编辑/删除；路径在描述左侧，描述列会自动拉伸'))
@@ -308,6 +393,7 @@ class MainWindow(MenuAboutMixin, ConfigIOMixin, AppPrefsMixin, TrayPillMixin, Ag
         self.tool_table.doubleClicked.connect(self._tool_table_double)
         self.tool_table.currentCellChanged.connect(self._on_tool_cell_changed)
         tt.addWidget(self.tool_table)
+        tmain.addWidget(right_tools, 1)
 
         # ---- 运行日志 Tab（v0.6.5：页内直接给「清屏」，以前只能去菜单深处找）----
         log_tab = QWidget()
@@ -384,9 +470,10 @@ class MainWindow(MenuAboutMixin, ConfigIOMixin, AppPrefsMixin, TrayPillMixin, Ag
         for _b in (self.btn_web, self.btn_agent, self.btn_save):
             _b.setProperty("variant", "ghost")
         # C1: 第 2 排 —— 校验启动文件 + 导入启动文件（7 号位）+ 导出启动文件 + 2 个占位按钮
-        self.btn_validate_bat = QPushButton(t('校验启动文件'))
+        self.btn_validate_bat = QPushButton(t('AI 分析启动文件'))
         self.btn_validate_bat.setToolTip(
-            t('选择 .bat/.cmd/.ps1/.sh/文本脚本，静态校验启动项能否正常运行并生成参数报告。\n支持 bat 变量（set VAR=… / %VAR%）、^ 续行合并、REM/:: 注释跳过。'))
+            t('选择启动脚本：先做静态校验与合理性体检，再由本机模型直接做 AI 分析，'
+              '报告给出可行性结论、参数详解与修改建议。'))
         self.btn_import_file = QPushButton(t('导入启动文件'))
         self.btn_import_file.setToolTip(
             t('选择一个已有的 .bat/.cmd/.ps1/.sh/文本启动文件，解析其中的 llama-server 参数并应用到当前界面\n（模型、视觉模型、上下文、采样参数、对话模板等），等同「工具 → 导入启动文件 (.bat)…」。'))

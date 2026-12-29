@@ -9,9 +9,28 @@
 A GUI launcher for llama.cpp local large language models. It turns the whole workflow — **pick a model → configure parameters → start the server in the background → monitor resources in real time → connect to Agent tools** — into a one-click experience. No more memorizing long command lines.
 
 **[中文文档 / Chinese](README.zh-CN.md)**
-> **Latest release: v0.7.5** — full alignment with llama.cpp v1.2.0 / latest nightly: Jinja and continuous-batching opt-out switches now actually work, a six-mode load-mode dropdown (including DIO), native `--reasoning-effort` plus a batch of newly exposed engine flags, `f8_e4m3` KV cache, updater nightly-pointer parsing and CUDA runtime packages, `/slots` speed fix and completed BAT validator; folds in v0.7.1 preference persistence. See [Release Notes](RELEASE_NOTES.md) and [CHANGELOG](CHANGELOG.md).
+> **Latest release: v0.8.0** — adds a built-in mini Agent (available after the local service starts): an **AI Chat** window toggled from the top-right button (advice only), a left-hand panel in the Agent Tools tab, **read-only startup file modification suggestions**, validated-tool highlighting with Open now, a persisted default Agent tool, a system custom upgrade hidden behind a progress mini window, and launch-file **AI analysis** combining self-analysis with local-model analysis in one merged report window. See [v0.8.0 new features](docs/new_features_v0.8.0.md), [v0.8.0 report](docs/fix_report_v0.8.0.md), [Release Notes](RELEASE_NOTES.md) and [CHANGELOG](CHANGELOG.md).
 
-## What's New in v0.7.5
+## What's New in v0.8.0
+
+### 🤖 Built-in mini Agent (available after the service starts)
+
+- **AI Chat (top-right mini window)** — click the AI Chat button to open, click again to hide; multi-turn chat rendered as separate role-styled paragraphs with "Thinking…" feedback; quick questions, clear chat, context note with current model / ctx / GPU layers / KV cache / slots / micro-batch; talks directly to the local `llama-server` endpoint, never to an external network; gives advice and offers "Hand to Agent…" to jump to the read-only startup suggestions dialog; closing with X only hides the dialog. Requests disable reasoning-model thinking per request (`reasoning_effort=none`, `enable_thinking=false`) and fall back to `reasoning_content` when `content` is empty.
+- **Agent Tools left panel** — Startup file suggestions, System custom upgrade, AI analyze launch file, readiness label, Open now (auto-highlighted validated tool), and a default Agent tool dropdown.
+- **Startup file suggestions (read-only)** — `AgentFileSuggestDialog` lets you pick a `.bat/.cmd/.ps1/.sh` startup script, asks the local model for structured advice (`【总体判断】/【修改建议】/【可选优化】/【注意事项】`), and shows it read-only with copy. It never writes, edits, or backs up files and has no apply/confirm controls. OpenCode launch uses an in-memory `OPENCODE_CONFIG_CONTENT` env var. Sample config still shipped as `agent_config.example.json`.
+- **Tool readiness & default tool** — checks file exists, non-empty, executable extension; highlights passed rows in green; persists the default tool in `config.json` as `agent_default_tool`; the bottom Open Agent Tool button prefers it.
+- **System custom upgrade** — hides the main window behind a top-most progress mini window; asks the local model for a settings patch, validates whitelist / ranges / `ctx ≤ ctx_train` / `ubatch ≤ batch` / VRAM budget before applying; frozen keys such as `host/port/api_key/extra_args/chat_template` are never accepted from the model; falls back to safe local rules if the model fails; takes effect after restarting the service.
+- **AI analyze launch file** — hidden main window + progress mini window; waits for `/health == 200` before asking the local model; fixed prompt returns verdict, parameter details, problems, suggestions, uncertainties; opens a single `AIAnalysisDialog` with a verdict badge and the sanity-check table merged at the bottom (no line-by-line parser tab); output limit 4096 tokens; if the model fails, the self-analysis report is still shown.
+- **Service gating** — all of these buttons and menu actions are disabled while the service is not running; stopping the service hides the mini window and resets the toggle.
+- **Verification** — `tests/test_v080_agent.py`: **148/148 passed** (offscreen Qt + fake local HTTP endpoint; does not touch a real service).
+
+### 🌐 Config & languages
+
+- `config.json` adds top-level `agent_default_tool` (empty string by default; old configs auto-migrate).
+- Seven locale tables updated with all v0.8.0 keys (AST scan of every `t()` key has zero misses).
+- All four PyInstaller specs include `agent_config.example.json` in `datas`.
+
+## Previous release v0.7.5
 
 ### 🧩 Engine alignment with llama.cpp v1.2.0 / latest nightly
 

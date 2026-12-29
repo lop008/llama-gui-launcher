@@ -4,7 +4,7 @@
 import os
 import webbrowser
 
-from PyQt6.QtWidgets import QCheckBox, QMessageBox, QTreeWidgetItem
+from PyQt6.QtWidgets import QCheckBox, QFileDialog, QMessageBox, QTreeWidgetItem
 from ..bat_validator import ValidateBatDialog
 from ..cmd_builder import build_args, build_command
 from ..cmd_explainer import explain_command
@@ -237,6 +237,8 @@ class LaunchFlowMixin:
                 "ok" if running else "neutral")
         self._set_tray_menu_state()
         self._sync_pill_running()
+        if hasattr(self, "_sync_agent_running"):
+            self._sync_agent_running(running)
 
     def _on_server_state(self, msg):
         self.statusBar().showMessage(msg, 0)
@@ -275,11 +277,19 @@ class LaunchFlowMixin:
             QMessageBox.information(self, t('提示'), t('模型目录无效'))
 
     def open_bat_validator(self):
-        """C3: 打开启动文件校验报告对话框（bat_validator.ValidateBatDialog）。"""
-        try:
-            ValidateBatDialog(self).exec()
-        except Exception as e:
-            QMessageBox.critical(self, t('错误'), t('打开校验器失败：{0}').format(e))
+        """v0.8.0: AI 分析启动文件——先选启动文件，隐藏主窗体运行自主分析 + AI 分析，再打开报告。"""
+        if not getattr(self.server, "running", False):
+            QMessageBox.information(self, t('提示'), t('请先启动服务，再校验启动文件（AI 分析需要本机模型）。'))
+            return
+        if getattr(self, "_task_running", False):
+            return
+        start_dir = self.edit_dir.text().strip() if os.path.isdir(self.edit_dir.text().strip()) else os.path.expanduser("~")
+        path, _ = QFileDialog.getOpenFileName(
+            self, t('选择启动文件'), start_dir,
+            t('启动脚本 (*.bat *.cmd *.ps1 *.sh);;所有文件 (*.*)'))
+        if not path:
+            return
+        self._run_agent_validation(path)
     # ------------------------------------------------- 局域网共享 / HTTPS
 
     def _ssl_paths(self):

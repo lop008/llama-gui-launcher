@@ -2,6 +2,82 @@
 
 All notable changes to LLama 启动器 / LLama Launcher.
 
+## [0.8.0] - 2026-12-30
+
+Adds the built-in mini Agent layer, available only while the local llama-server is running.
+No llama.cpp flags or engine generation logic change in this release.
+
+### New Features
+
+- **Agent mini chat window** — top-right `Agent` button opens/hides a 440x540 dialog with multi-turn chat,
+  quick questions, clear chat, and automatic context injection (model, ctx, ngl, KV cache K/V, slots, ubatch).
+  Requests go directly to the local `/v1/chat/completions` endpoint. Closing the dialog only hides it.
+- **Agent Tools left panel** — buttons for Auto-modify config, System custom upgrade, Agent validate launch file;
+  readiness label; Open now button; default Agent tool dropdown.
+- **Auto-modify launch config files** — writes `agent_config.json` atomically with schema
+  `llama-launcher-agent-config/1`, endpoint `base_url` / `model` / `api_key_configured` (no plaintext key),
+  `default_tool`, and `tools[]` snapshot; also updates `opencode.json` when a ready opencode is present.
+  Standard sample shipped as `agent_config.example.json` and included in all four PyInstaller specs.
+- **Tool readiness detection** — checks path exists, non-empty, executable/script extension; highlights passed rows
+  in green with tooltips; enables Open now; tool row open buttons and Agent actions follow service state.
+- **Default Agent tool** — new `config.json` top-level key `agent_default_tool`; bottom Open Agent Tool button and
+  menu action prefer the default tool over the currently highlighted row.
+- **System custom upgrade** — hides the main window, shows a progress mini window; local model analyzes hardware,
+  model metadata and current settings and returns a JSON patch; whitelisted parameters are validated against type,
+  range, `ctx ≤ ctx_train`, `ubatch ≤ batch`, and VRAM budget; `host/port/api_key/lan_share/ssl_enabled/extra_args/chat_template`
+  are frozen; failed/invalid model output falls back to deterministic safe rules; changes apply on next service restart.
+- **Agent validate launch file** — hidden main window + progress mini window; runs self-analysis
+  (`validate_script` + `launch_advisor.build_report`) and local-model Agent analysis (`request_ai_report`), then feeds
+  everything into `ValidateBatDialog` via `apply_agent_report`; model failure still opens the self-analysis report.
+- **AI analysis result window redesigned (single merged window)** — “AI 分析启动文件” no longer dumps the user into
+  the legacy two-pane `ValidateBatDialog`. It opens one dedicated `AIAnalysisDialog` containing:
+  - a verdict badge (`可行 / 可行但有风险 / 不可行`) and structured AI sections
+    (`【结论】/【参数详解】/【发现的问题】/【修改建议】/【不确定项】`);
+  - the **合理性体检** static checks merged at the bottom in the same window (resizable splitter), with the
+    unnecessary line-by-line parser view removed;
+  - bottom actions kept from both old/new windows: `重新校验` (re-runs the whole file), `复制报告`,
+    `重新 AI 分析` / `重试 AI 分析`, `关闭`; failure shows a clear error card + retry button.
+  The analysis flow waits for `/health == 200` (model loading returns 503) before requesting AI, and the AI output
+  limit is raised from 1200 to **4096 tokens** with a completeness-first prompt so long reports are no longer cut off.
+- **i18n** — all new keys added to each of the seven non-Simplified-Chinese locale tables; AST scan covers every `t()` key with 0 missing.
+
+### Fixes (2026-12-30 revision)
+
+- **Reasoning-model empty replies fixed** — both chat and report requests now send `reasoning_effort=none` and
+  `chat_template_kwargs.enable_thinking=false`, and fall back to `reasoning_content` when `content` is empty;
+  chat budget raised to 1024, AI analysis to 1200 tokens. Root cause: Qwen3.8 spent the whole token budget on thinking.
+- **AI Chat rendering** — messages now render as separate role-styled paragraphs with spacing and line breaks;
+  shows a “Thinking…” placeholder and an error bubble on failure; failed turns are dropped from history.
+  The old top-right Agent mini window is now **AI Chat** (advice only) and offers a “Hand to Agent…” handoff.
+- **Agent file editing with explicit permission** — “Auto-modify launch config” now opens `AgentFileEditDialog`:
+  choose an AI tool config (e.g. `opencode.json`) or startup script, preview before/after, tick confirmation, then
+  write with an automatic `.bak-<timestamp>` backup. No more silent `agent_config.json`; no fallback to the llama
+  directory when `opencode_workdir` is empty; opening OpenCode passes `OPENCODE_CONFIG_CONTENT` in memory instead of
+  rewriting files on disk. The overwritten `<llama 目录>\opencode.json` was restored from its backup.
+- **AI analysis (renamed from Agent validation)** — fixed prompt in `src/prompts.py` requiring verdict, parameter
+  details, problems, suggestions and uncertainties; auto-runs when the service is connected; the progress window
+  closes before the report opens so it no longer blocks the report.
+- **Speed tile compact two-line layout** — the four-row speed block in the status strip was squeezing the bottom
+  sparkline out of the fixed 100 px strip. It now uses two rows (output row / input row), 11 px compact font with
+  narrower Segoe UI digits, and a slightly wider 148 px minimum (others stay ≥142 px at 1280 window width); the
+  sparkline gets ~58 px height instead of being clipped. Tooltip and all 8 locale tables updated for the new layout.
+- **Startup script suggestions simplified to read-only** — the Agent tools entry “自动修改启动配置文件” / legacy
+  `AgentFileEditDialog` (choose opencode.json or script, old/new diff, confirmation checkbox, apply + backup) was
+  replaced by “启动文件修改建议” / `AgentFileSuggestDialog`: pick a `.bat/.cmd/.ps1/.sh` startup script, the local model
+  returns structured suggestions (`【总体判断】/【修改建议】/【可选优化】/【注意事项】`) in a read-only view with copy;
+  no write, backup, or apply controls, and no opencode.json prefill. OpenCode launching still passes its config via
+  the `OPENCODE_CONFIG_CONTENT` environment variable. Tests updated; 148 checks pass.
+
+### Tests
+
+- Added `tests/test_v080_agent.py`: **148/148 checks pass offscreen**, covering pure logic, GUI state gating,
+  AI Chat toggling/rendering, reasoning-content fallback, readiness highlighting, default tool, read-only startup
+  suggestions (no writes/backups), upgrade apply/reject/fallback, AI analysis success/failure with auto-closing
+  progress, merged sanity-check table, `/health` waiting, and i18n coverage.
+- **Final state note**: the earlier `AgentFileEditDialog` / `agent_config.json` write path described above was
+  superseded in the same release by the read-only `AgentFileSuggestDialog` (“启动文件修改建议”); OpenCode launch
+  uses `OPENCODE_CONFIG_CONTENT` in memory, and no v0.8.0 feature rewrites local AI tool configs.
+
 ## [0.7.5] - 2026-12-29
 
 Merges the unpublished v0.7.1 iteration (download-page and updater preference persistence).

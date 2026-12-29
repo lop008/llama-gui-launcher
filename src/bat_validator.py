@@ -541,7 +541,7 @@ class ValidateBatDialog(QDialog):
     advisor_ready = pyqtSignal(list, dict)
     ai_done = pyqtSignal(str, str)
 
-    def __init__(self, parent=None, path=""):
+    def __init__(self, parent=None, path="", auto_pick=True):
         super().__init__(parent)
         self.setWindowTitle(t('启动文件校验报告'))
         self.setMinimumWidth(720)
@@ -585,7 +585,7 @@ class ValidateBatDialog(QDialog):
         self.btn_save_cfg = QPushButton(t('保存配置'))
         self.btn_save_cfg.setToolTip(t('把左列各行按原顺序写回源文件（bat 在中文 Windows 下建议 GBK 编码写出）'))
         self.btn_save_cfg.clicked.connect(self._save_back)
-        self.btn_ai = QPushButton(t('让模型分析'))
+        self.btn_ai = QPushButton(t('AI 分析'))
         self.btn_ai.setToolTip(t('把体检数据（机器配置 + 模型元数据 + 参数，不含 API Key）交给\n'
                                  '本机正在运行的 llama-server 生成一份分析报告。\n'
                                  '服务未运行时不可点击；不点就不会调用任何模型。'))
@@ -604,8 +604,13 @@ class ValidateBatDialog(QDialog):
         if path:
             if not self.load_path(path):
                 self.close()
-        else:
+        elif auto_pick:
             self._pick_file()
+        else:
+            self.label_summary.setText(t('等待 AI 分析结果…'))
+            self.btn_revalidate.setEnabled(False)
+            self.btn_save_cfg.setEnabled(False)
+            self.btn_ai.setEnabled(False)
 
     # ------------------------------------------------------- 合理性体检这一栏
     def _build_checks_tab(self):
@@ -623,7 +628,7 @@ class ValidateBatDialog(QDialog):
         self.ai_view = QPlainTextEdit()
         self.ai_view.setReadOnly(True)
         self.ai_view.setPlaceholderText(
-            t('这里显示「让模型分析」的报告。\n不点按钮时，本页全部结论都来自内置规则引擎，不经过任何模型。'))
+            t('这里显示 AI 分析的报告。\n服务运行时会自动分析；本页其余结论来自内置规则引擎，不经过任何模型。'))
         split = QSplitter(Qt.Orientation.Vertical)
         split.addWidget(table)
         split.addWidget(self.ai_view)
@@ -710,7 +715,7 @@ class ValidateBatDialog(QDialog):
             self.btn_ai.setToolTip(t('需要先在主界面启动服务：分析用的是本机正在运行的模型，'
                                      '不会联网调用任何外部模型'))
 
-    # ------------------------------------------------------------- 让模型分析
+    # ------------------------------------------------------------- AI 分析
     def _on_ai(self):
         from . import launch_advisor as advisor
 
@@ -721,7 +726,7 @@ class ValidateBatDialog(QDialog):
         if not ep:
             QMessageBox.information(
                 self, t('提示'),
-                t('「让模型分析」需要本机服务正在运行：\n'
+                t('「AI 分析」需要本机服务正在运行：\n'
                   '先在主界面点「启动服务」，再回来点这里。\n'
                   '（本页的内置体检结论不依赖模型，现在就能看。）'))
             return
@@ -729,8 +734,8 @@ class ValidateBatDialog(QDialog):
                                        self._adv_info.get("model"),
                                        self._adv_info.get("params"), self._adv_items)
         self.btn_ai.setEnabled(False)
-        self.btn_ai.setText(t('分析中…'))
-        self.ai_view.setPlainText(t('正在让本机模型分析，可能需要几十秒…'))
+        self.btn_ai.setText(t('AI 分析中…'))
+        self.ai_view.setPlainText(t('正在让本机模型做 AI 分析，可能需要几十秒…'))
         worker = advisor.AiReportWorker(ep[0], payload, api_key=ep[1], model_id=ep[2])
 
         def done(text, err):
@@ -745,14 +750,14 @@ class ValidateBatDialog(QDialog):
 
     def _on_ai_done(self, text, err):
         self.btn_ai.setEnabled(True)
-        self.btn_ai.setText(t('让模型分析'))
+        self.btn_ai.setText(t('AI 分析'))
         if text:
             self.ai_view.setPlainText(text)
-            self.label_status.setText(t('模型分析完成'))
+            self.label_status.setText(t('AI 分析完成'))
         else:
-            self.ai_view.setPlainText(t('模型分析失败：{0}\n\n'
+            self.ai_view.setPlainText(t('AI 分析失败：{0}\n\n'
                                         '「合理性体检」表格里的内置结论与这条无关，仍然有效。').format(err))
-            self.label_status.setText(t('模型分析失败'))
+            self.label_status.setText(t('AI 分析失败'))
 
     # ---------------------------------------------------------- 文件选择/刷新
     def _pick_file(self):
@@ -779,7 +784,7 @@ class ValidateBatDialog(QDialog):
         self._refresh(data)
         return True
 
-    def _refresh(self, data):
+    def _refresh(self, data, run_advisor=True):
         """按 bytes 重新校验并刷新表格/结论。"""
         items = validate_script(data, self._path)   # bytes → 含解码检查
         concl = overall_conclusion(items)
@@ -826,7 +831,41 @@ class ValidateBatDialog(QDialog):
 
         self._line_rows = rows
         self._render_lines()
-        self._run_advisor(text)
+        if run_advisor:
+            self._run_advisor(text)
+
+    def apply_agent_report(self, path, raw_bytes, base_items, adv_items, adv_info,
+                           ai_text="", ai_err="", agent_note=""):
+        """v0.8.0：灌入主流程隐藏运行时算好的『自主分析 + AI 分析』结果，不再重复起线程。"""
+        self._path = path or ""
+        self._raw_bytes = raw_bytes or b""
+        self._refresh(self._raw_bytes, run_advisor=False)
+        self._base_checks = list(base_items or self._base_checks)
+        self._adv_items = list(adv_items or [])
+        self._adv_info = dict(adv_info or {})
+        concl = overall_conclusion(self._base_checks)
+        if agent_note:
+            concl = concl + "\n" + agent_note
+        self.label_summary.setText(concl)
+        self.btn_revalidate.setEnabled(True)
+        self.btn_save_cfg.setEnabled(self.btn_save_cfg.isEnabled())
+        if not self._line_rows and not self.table.rowCount():
+            # 二进制或无法解码：沿用 _refresh 的占位展示
+            pass
+        else:
+            ok, warn = self._render_checks()
+            self._render_lines()
+            self.label_status.setText(
+                t('自主分析：{0} 项通过 / {1} 项需注意').format(ok, warn))
+        self.btn_ai.setText(t('重新 AI 分析'))
+        if ai_text:
+            self.ai_view.setPlainText(ai_text)
+            self.label_status.setText(self.label_status.text() + "　·　" + t('AI 分析完成'))
+        else:
+            self.ai_view.setPlainText(
+                t('AI 分析未完成：{0}\n\n上方『合理性体检』的自主分析结论仍然有效。').format(ai_err or t('未获得模型输出')))
+            self.label_status.setText(self.label_status.text() + "　·　" + t('AI 分析未完成'))
+        self._sync_ai_button()
 
     def _render_lines(self):
         """按 `_line_rows` 重画逐行说明；体检出的未知参数在对应行就地标注。"""
