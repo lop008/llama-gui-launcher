@@ -1,0 +1,396 @@
+"""启动器自升级：检查 GitHub Release、下载对应架构的包、退出后替换并重启。
+
+只依赖 requests + 标准库；GUI 在 ui/launcher_update_dialog.py。
+源码运行（python main.py）不做替换，只提示打开 Release 页面。
+
+三种安装形态要分开处理（v0.6.5）：
+  single   单文件 exe（PyInstaller onefile）→ 直接换 exe
+  portable 便携目录（exe + `_internal/`）→ 换 exe **并且**换 `_internal`，用户数据不动
+  source   源码运行 → 不换自己，只打开 Release 页面
+
+替换脚本（一个临时 .bat）**每一步都判 errorlevel，失败就回滚**，并把结果写进
+`update_result.txt`（只写 ASCII 标记码，由界面翻成各语言）：老版本曾出现
+「新版本 exe 被杀毒隔离 → 旧 exe 已被改名 .bak → 脚本照样启动不存在的文件」，
+用户看到的现象是软件打不开了。现在这种情形会自动把 .bak 改回去。
+"""
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import zipfile
+
+import requests
+
+from . import __version__
+from .i18n import t
+
+GH_API = "https://api.github.com/repos/lop008/llama-gui-launcher"
+HEADERS = {
+    "Accept": "application/vnd.github+json",
+    "User-Agent": "LLamaLauncher-Updater",
+}
+CREATE_NO_WINDOW = 0x08000000
+
+#: 替换脚本写回的标记码（ASCII，避免 bat 写中文时的编码坑），界面按 key 翻译
+RESULT_OK = "ok"
+#: v0.6.8：升级后**不再自动重启**（单文件版是双进程，脚本 start 起来的新实例会被
+#: PyInstaller bootloader 的「父进程可执行文件校验」拦下，弹
+#: "Security validation failure: failed to obtain executable path for parent process"，
+#: 时灵时不灵。换完文件只写结论，让用户自己打开，从触发路径上消灭这个问题。）
+RESULT_RENAMED = "ok_renamed"
+RESULT_CODES = ("ok", "ok_renamed", "fail_locked", "fail_internal_locked", "fail_copy_internal",
+                "fail_move_exe", "fail_rollback", "fail_alive", "pending")
+
+#: 落地文件名从此固定：用户建好的快捷方式不会再因为换版本 / 换架构而失效
+EXE_NAME = "LLama-Launcher.exe"
+#: 旧版本收纳目录（相对程序目录），只保留最近 BACKUP_KEEP 份
+BACKUP_DIR_NAME = "backup"
+BACKUP_KEEP = 2
+
+
+def result_text(code):
+    """把替换脚本写的 ASCII 标记翻成当前语言的说明（惰性，跟着界面语言走）。"""
+    return {
+        RESULT_OK: t('升级完成，请重新打开程序'),
+        RESULT_RENAMED: t('升级完成，程序已改名为 {0}，请重新打开它（并把桌面快捷方式重新指'
+                          '向新文件）。旧版本已备份在 backup 目录里。').format(EXE_NAME),
+        "pending": t('升级脚本还在等程序退出'),
+        "fail_alive": t('程序没能正常退出，已放弃替换（原版本可以正常打开）；'
+                        '请先在托盘图标上右键退出，再重新升级'),
+        "fail_locked": t('旧程序文件被占用（可能还没退出），已取消替换，原版本可以正常打开'),
+        "fail_internal_locked": t('旧程序目录被占用，已取消替换，原版本可以正常打开'),
+        "fail_copy_internal": t('新文件复制失败（磁盘空间不足或被安全软件拦截），已恢复原版本'),
+        "fail_move_exe": t('新版本文件放不下（磁盘空间不足或被安全软件拦截），已恢复原版本'),
+        "fail_rollback": t('替换失败，而且自动恢复也失败了：请到 backup 目录里把旧版本文件'
+                           '改回原来的文件名再启动'),
+    }.get(str(code or ""), t('未知的升级结果标记：{0}').format(code))
+
+
+class UpdateError(Exception):
+    pass
+
+
+def parse_version(text):
+    """把 v0.6.0 / 0.5.15 / 0.6.0-beta 解析成可比较的元组。
+
+    返回 (major, minor, patch, suffix)；suffix 为空表示正式版，beta/rc 排在
+    同版本正式版之前。解析不出返回 (0,0,0,"")。
+    """
+    s = str(text or "").strip().lstrip("vV")
+    m = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?(?:[-+]?([0-9A-Za-z.\-]+))?", s)
+    if not m:
+        return (0, 0, 0, "")
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0), m.group(4) or "")
+
+
+def is_newer(current, latest):
+    a = parse_version(current)
+    b = parse_version(latest)
+    if b[:3] != a[:3]:
+        return b[:3] > a[:3]
+    # 同版本：正式版 > 预发布
+    return bool(a[3]) and not b[3]
+
+
+def latest_release():
+    try:
+        r = requests.get(f"{GH_API}/releases/latest", headers=HEADERS, timeout=30)
+    except requests.exceptions.RequestException as e:
+        raise UpdateError(t('网络请求失败: {0}').format(e)) from e
+    if not (200 <= r.status_code < 300):
+        raise UpdateError(t('GitHub API 返回 HTTP {0}').format(r.status_code))
+    rel = r.json() or {}
+    return {
+        "tag": rel.get("tag_name", ""),
+        "name": rel.get("name", "") or rel.get("tag_name", ""),
+        "published_at": (rel.get("published_at") or "")[:10],
+        "body": rel.get("body") or "",
+        "html_url": rel.get("html_url") or "",
+        "assets": [{
+            "name": a.get("name", ""),
+            "size": int(a.get("size") or 0),
+            "url": a.get("browser_download_url", ""),
+        } for a in (rel.get("assets") or [])],
+    }
+
+
+def host_arch():
+    for probe in (os.environ.get("PROCESSOR_ARCHITEW6432"),
+                  os.environ.get("PROCESSOR_ARCHITECTURE"),
+                  os.environ.get("PROCESSOR_IDENTIFIER")):
+        if (probe or "").lower().find("arm") >= 0:
+            return "arm64"
+    return "x64"
+
+
+# ------------------------------------------------------------------ 安装形态
+def install_kind(exe_path=None):
+    """当前是哪种安装方式：`portable` / `single` / `source`。
+
+    判据是「exe 旁边有没有 `_internal/`」：PyInstaller onedir（便携包）必然带
+    `_internal`，onefile 单文件没有。源码运行时两个条件都不满足。
+    """
+    if not getattr(sys, "frozen", False):
+        return "source"
+    exe = exe_path or sys.executable
+    try:
+        if os.path.isdir(os.path.join(os.path.dirname(os.path.abspath(exe)), "_internal")):
+            return "portable"
+    except OSError:
+        pass
+    return "single"
+
+
+def can_self_update():
+    return bool(getattr(sys, "frozen", False))
+
+
+def _asset_form(asset):
+    """按**资产名**判断这个包是便携版还是单文件版。
+
+    v0.6.8 起单文件版也装进 zip（为了让落地文件名固定成 `LLama-Launcher.exe`，
+    快捷方式不再随版本换名失效），所以**不能再靠扩展名区分形态**——
+    两个包都是 `.zip`，只有名字里的 `portable` 能分辨。
+    老 release（≤v0.6.7）的单文件资产是裸 `.exe`，这里一并认。
+    """
+    name = str((asset or {}).get("name", "")).lower()
+    if not (name.endswith(".zip") or name.endswith(".exe")):
+        return "other"
+    return "portable" if "portable" in name else "single"
+
+
+def pick_asset(release, arch=None, kind=None):
+    """挑适合当前安装形态与架构的资产。
+
+    **便携目录 → 只给 `-portable` 包；单文件 → 只给不带 portable 的包**（v0.6.5 修：
+    原来一律优先 exe，便携版用户会被换成单文件包，`_internal/` 变成几十 MB 垃圾，
+    启动还慢一截）。目标形态没有对应包时退而求其次，由界面如实说明。
+    """
+    arch = arch or host_arch()
+    kind = kind or install_kind()
+    assets = [a for a in (release.get("assets") or []) if _asset_form(a) != "other"]
+    want = "portable" if kind == "portable" else "single"
+
+    def match(form, strict_arch=True):
+        for a in assets:
+            name = a.get("name", "").lower()
+            if _asset_form(a) != form:
+                continue
+            if strict_arch and arch not in name:
+                continue
+            return a
+        return None
+
+    # 严格：形态 + 架构都对；其次：形态对、架构不限；最后：架构对、形态退让
+    return match(want) or match(want, strict_arch=False) or \
+        match("portable" if want == "single" else "single")
+
+
+def disk_space_ok(path, need_bytes):
+    """目标盘（以及临时目录）够不够放新文件。返回 (够不够, 可用 GiB)。"""
+    need = max(0, int(need_bytes or 0))
+    avail = float("inf")
+    for probe in {os.path.abspath(path or "."), tempfile.gettempdir()}:
+        try:
+            avail = min(avail, shutil.disk_usage(probe).free)
+        except OSError:
+            continue
+    if avail == float("inf"):
+        return True, 0.0        # 查不到就别拦人，交给后续 errorlevel 判定
+    return avail >= need * 1.25 + 64 * 1024 * 1024, avail / 1024 ** 3
+
+
+def verify_download(path, asset=None):
+    """下载完整性检查：大小对不对 + 是不是个像样的 exe / zip。
+
+    以前下载完直接改名覆盖，什么都不看。GitHub API 其实给了 asset 的 size，
+    用它做第一道闸；再验文件头（`MZ` / zip 签名），能挡住「被安全软件截成
+    空壳」「断点续传拼坏」这类文件。
+    """
+    if not os.path.isfile(path):
+        return False, t('文件不存在')
+    size = os.path.getsize(path)
+    want = int((asset or {}).get("size") or 0)
+    if want and size != want:
+        return False, t('大小不符：下载到 {0} 字节，应为 {1} 字节').format(size, want)
+    if size < 64:
+        return False, t('文件太小，不像是可用的程序包')
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4)
+    except OSError as e:
+        return False, t('读不了文件：{0}').format(e)
+    if path.lower().endswith(".zip"):
+        if head[:2] != b"PK":
+            return False, t('不是有效的 zip 包')
+        if not zipfile.is_zipfile(path):
+            return False, t('zip 包结构不完整')
+    else:
+        if head[:2] != b"MZ":
+            return False, t('不是有效的 Windows 程序（文件头不对）')
+    return True, ""
+
+
+def download(url, dest, progress_cb=None, cancel=None, expect_size=0):
+    """断点续传下载到 dest（先写 .part，完成后替换）。返回最终路径。
+
+    `expect_size` 是 GitHub 报的资产大小：`.part` 只有在「和这次下载是同一个 URL，
+    且不超过预期大小」时才复用。否则说明 Release 被重新上传过同名文件，续传会拼出
+    一个坏 exe，必须重下（用 `.part.meta.json` 记下 URL）。
+    """
+    os.makedirs(os.path.dirname(dest) or ".", exist_ok=True)
+    part = dest + ".part"
+    meta = part + ".meta.json"
+    pos = os.path.getsize(part) if os.path.isfile(part) else 0
+    if pos:
+        keep = False
+        try:
+            import json
+            old = json.load(open(meta, encoding="utf-8"))
+            keep = old.get("url") == url
+        except Exception:
+            keep = False
+        if keep and expect_size and pos > expect_size:
+            keep = False       # 比预期还大：拼不上，重下
+        if not keep:
+            try:
+                os.remove(part)
+                if os.path.isfile(meta):
+                    os.remove(meta)
+            except OSError:
+                pass
+            pos = 0
+    headers = dict(HEADERS)
+    if pos:
+        headers["Range"] = f"bytes={pos}-"
+    try:
+        r = requests.get(url, headers=headers, stream=True, timeout=60)
+    except requests.exceptions.RequestException as e:
+        raise UpdateError(t('网络请求失败: {0}').format(e)) from e
+    if r.status_code == 416 and pos and (not expect_size or pos == expect_size):
+        os.replace(part, dest)
+        return dest
+    if not (200 <= r.status_code < 300):
+        raise UpdateError(t('下载失败：HTTP {0}').format(r.status_code))
+    mode = "ab" if pos and r.status_code == 206 else "wb"
+    total = 0
+    try:
+        total = int(r.headers.get("Content-Length") or 0) + (pos if mode == "ab" else 0)
+    except Exception:
+        total = 0
+    if mode == "wb":
+        pos = 0
+    done = pos
+    with open(part, mode) as f:
+        for chunk in r.iter_content(chunk_size=1024 * 256):
+            if not chunk:
+                continue
+            if cancel and cancel():
+                raise UpdateError(t('已取消下载'))
+            f.write(chunk)
+            done += len(chunk)
+            if progress_cb:
+                try:
+                    progress_cb(done, total)
+                except Exception:
+                    pass
+    try:
+        import json
+        with open(meta, "w", encoding="utf-8") as f:
+            json.dump({"url": url, "size": done}, f)
+    except OSError:
+        pass
+    os.replace(part, dest)
+    return dest
+
+
+def extract_package(zip_path, stage_dir, want_internal=True):
+    """把下载到的 zip 解到 stage_dir，返回 {"exe": 路径, "internal": 目录或 None}。
+
+    **不照搬 zip 里的顶层目录名**：便携包里那层目录名可能含中文，而 PyInstaller 写 zip 时
+    没置 UTF-8 标志位，`zipfile` 按 cp437 解出来是乱码，路径就没法用。这里按
+    「以 .exe 结尾 / 在 `_internal/` 之下」两类逐条落盘，既绕开乱码，也让替换脚本能预期目录结构。
+
+    `want_internal=False`：单文件版的 zip 里只有一个 exe，没有 `_internal`，此时不报缺料。
+    """
+    if not zipfile.is_zipfile(zip_path):
+        raise UpdateError(t('下载到的包不是有效 zip：{0}').format(os.path.basename(zip_path)))
+    if os.path.isdir(stage_dir):
+        shutil.rmtree(stage_dir, ignore_errors=True)
+    os.makedirs(stage_dir, exist_ok=True)
+    out_exe = ""
+    has_internal = False
+    with zipfile.ZipFile(zip_path) as zf:
+        for info in zf.infolist():
+            if info.is_dir():
+                continue
+            parts = info.filename.replace("\\", "/").split("/")
+            leaf = parts[-1]
+            if not leaf or leaf.startswith("."):
+                continue
+            if leaf.lower().endswith(".exe") and "_internal" not in parts:
+                if out_exe:
+                    continue           # 只认第一个 exe（包里本来就只有一个）
+                out_exe = os.path.join(stage_dir, "launcher-new.exe")
+                with zf.open(info) as src, open(out_exe, "wb") as dst:
+                    shutil.copyfileobj(src, dst, 1024 * 512)
+            elif "_internal" in parts:
+                rel = "/".join(parts[parts.index("_internal") + 1:])
+                if not rel:
+                    continue
+                dst_path = os.path.join(stage_dir, "_internal", *rel.split("/"))
+                os.makedirs(os.path.dirname(dst_path), exist_ok=True)
+                with zf.open(info) as src, open(dst_path, "wb") as dst:
+                    shutil.copyfileobj(src, dst, 1024 * 512)
+                has_internal = True
+    if not out_exe:
+        raise UpdateError(t('包里没有找到启动器 exe'))
+    if want_internal and not has_internal:
+        raise UpdateError(t('包里没有找到 _internal 目录，不像完整的便携包'))
+    return {"exe": out_exe, "internal": os.path.join(stage_dir, "_internal") if has_internal else None}
+
+
+def result_path():
+    return os.path.join(tempfile.gettempdir(), "llama_launcher_update_result.txt")
+
+
+def read_last_result():
+    """读上次替换脚本写的结果标记；没有记录返回 None。"""
+    path = result_path()
+    if not os.path.isfile(path):
+        return None
+    try:
+        code = open(path, encoding="utf-8", errors="replace").read().strip().splitlines()
+        code = code[-1].strip() if code else ""
+    except OSError:
+        return None
+    try:
+        os.remove(path)
+    except OSError:
+        pass
+    return code or None
+
+
+def exit_mark_path():
+    """「旧进程已经走到退出流程」的记号：替换脚本靠它判断要不要强杀救援。"""
+    return os.path.join(tempfile.gettempdir(), "llama_launcher_exited.mark")
+
+
+def mark_exiting():
+    """主程序退出时留记号（在 `app.exec()` 返回之后调，越接近进程结束越准）。"""
+    try:
+        with open(exit_mark_path(), "w") as f:
+            f.write(str(os.getpid()))
+        return True
+    except OSError:
+        return False
+
+
+def clear_exit_mark():
+    try:
+        os.remove(exit_mark_path())
+    except OSError:
+        pass
