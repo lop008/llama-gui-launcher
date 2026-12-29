@@ -320,27 +320,36 @@ class LayoutBasicMixin:
         self.check_browser.setToolTip(t('服务就绪后自动用默认浏览器打开 Web 界面。'))
         grid.addWidget(self.check_browser, 0, 6, 1, 2)
 
-        # ---- 功能 6/7：连续批处理 / mlock / mmap（MTP 已升级为「投机解码」，见基础页模型区）----
+        # ---- 功能 6/7：连续批处理 / 加载模式（v0.7.5：原来的 mlock/禁用 mmap 两勾选框合并为
+        # 「加载模式」下拉，新增 auto/none/mmap/mlock/mmap+mlock/dio 六档，与 -lm/--load-mode 对齐）----
         self.check_cont = QCheckBox(t('连续批处理'))
         self.check_cont.setChecked(True)
         self.check_cont.setToolTip(
-            t('连续批处理（--cont-batching）：\n多个客户端并发请求时，新请求可以在解码过程中随时插入当前批次，不必等整批全部生成完才处理下一个，显著提升总吞吐量、降低等待。\n多客户端场景推荐开启；单客户端使用时无影响。'))
-        self.check_mlock = QCheckBox(t('mlock 锁定内存'))
-        self.check_mlock.setToolTip(t('把模型锁定在内存中，防止被系统换出到磁盘。\n占内存更多，但推理更稳定。\n\n'
-                                      '写法按本机版本自动选择：旧版用 --mlock，'
-                                      'llama.cpp 0.4.1 起该参数已被删除，改用 -lm mmap+mlock。'))
-        self.check_mmap = QCheckBox(t('禁用 mmap'))
-        self.check_mmap.setToolTip(t('关闭内存映射加载。\n加载更慢但内存占用更可控，个别磁盘/内存环境可改善稳定性。\n\n'
-                                     '写法按本机版本自动选择：旧版用 --no-mmap，'
-                                     'llama.cpp 0.4.1 起该参数已被删除，改用 -lm none。'))
+            t('连续批处理（--cont-batching）：\n多个客户端并发请求时，新请求可以在解码过程中随时插入当前批次，不必等整批全部生成完才处理下一个，显著提升总吞吐量、降低等待。\nllama.cpp 默认开启；取消勾选会发送 --no-cont-batching。\n多客户端场景推荐开启；单客户端使用时无影响。'))
         grid.addWidget(self.check_cont, 1, 0, 1, 2)
-        grid.addWidget(self.check_mlock, 1, 2)
-        grid.addWidget(self.check_mmap, 1, 3)
+        grid.addWidget(QLabel(t('加载模式:')), 1, 2)
+        self.combo_load_mode = QComboBox()
+        self.combo_load_mode.addItem(t('默认（不传参数）'), "")
+        self.combo_load_mode.addItem(t('auto（默认自动）'), "auto")
+        self.combo_load_mode.addItem(t('none（不使用 mmap）'), "none")
+        self.combo_load_mode.addItem(t('mmap（内存映射）'), "mmap")
+        self.combo_load_mode.addItem(t('mlock（锁定内存）'), "mlock")
+        self.combo_load_mode.addItem(t('mmap+mlock（映射并锁定）'), "mmap+mlock")
+        self.combo_load_mode.addItem(t('dio（DirectIO 直读）'), "dio")
+        self.combo_load_mode.setToolTip(
+            t('模型加载方式（-lm / --load-mode）：\n'
+              '· auto：有 mmap 就用（引擎默认）；none：不用 mmap；mmap：内存映射；\n'
+              '· mlock：强制把模型留在内存不换出；mmap+mlock：内存映射并锁定；dio：DirectIO 直读。\n'
+              '旧版 llama.cpp 不认识 -lm，会自动翻译成 --mlock / --no-mmap / --direct-io 旧写法。'))
+        grid.addWidget(self.combo_load_mode, 1, 3)
 
         # ---- 第 2 行：对话模板（Jinja 模板 / 思考模式 / 思考强度）----
         self.check_jinja = QCheckBox(t('启用 Jinja 模板'))
         self.check_jinja.setToolTip(
-            t('启用模型自带的 Jinja 对话模板（--jinja）。\nllama-server 默认用内置的硬编码模板；开启后改用模型 GGUF 元数据里的\ntokenizer.chat_template，能正确套用新版模型（Qwen3.x 等）自己的对话格式，\n并且是「思考模式 / 思考强度」生效的前提。'))
+            t('启用模型自带的 Jinja 对话模板（--jinja / --no-jinja）。\n'
+              'llama.cpp 现在默认就启用 Jinja（--jinja 是默认值）；取消勾选会发送 --no-jinja，改用内置的硬编码模板。\n'
+              '开启后使用模型 GGUF 元数据里的 tokenizer.chat_template，能正确套用新版模型（Qwen3.x 等）自己的对话格式，\n'
+              '并且是「思考模式 / 思考强度」生效的前提。'))
         grid.addWidget(self.check_jinja, 2, 0, 1, 2)
 
         grid.addWidget(QLabel(t('思考模式:')), 2, 2)
@@ -360,7 +369,7 @@ class LayoutBasicMixin:
                             (t('中 (medium)'), "medium"), (t('高 (high)'), "high")):
             self.combo_reasoning.addItem(_name, _val)
         self.combo_reasoning.setToolTip(
-            t('传给对话模板的 reasoning_effort 变量（--chat-template-kwargs）。\n'
+            t('传给对话模板的 reasoning_effort 变量（新引擎用原生 --reasoning-effort，旧引擎回退 --chat-template-kwargs）。\n'
               '只有模板里真的包含 reasoning_effort 时可用；档位会按模型实际支持的取值重建。\n'
               '「不设置」= 不传该参数（使用模板默认）。'))
         grid.addWidget(self.combo_reasoning, 2, 5)
@@ -398,10 +407,101 @@ class LayoutBasicMixin:
               '不会自动下载。可在「关于 → 检查启动器更新…」里手动升级。'))
         grid.addWidget(self.check_launcher_update, 4, 4, 1, 4)
 
-        # ---- 第 7/8 行：自定义对话模板 + 附加参数（v0.7.0）----
+        # ---- 第 5 行（v0.7.5）：缓存 / 上下文增强参数 ----
+        grid.addWidget(QLabel(t('上下文检查点:')), 5, 0)
+        self.spin_ctxcp = QSpinBox()
+        self.spin_ctxcp.setRange(0, 1024)
+        self.spin_ctxcp.setValue(0)
+        self.spin_ctxcp.setSpecialValueText(t('0 = 不设置'))
+        self.spin_ctxcp.setToolTip(
+            t('每个 slot 最多保留多少个上下文检查点（--ctx-checkpoints N，0 = 不设置，用引擎默认）。\n'
+              '检查点用于多轮长对话时快速回退/复用中间状态；设得越大越吃内存。'))
+        grid.addWidget(self.spin_ctxcp, 5, 1)
+
+        grid.addWidget(QLabel(t('KV缓存复用:')), 5, 2)
+        self.spin_cache_reuse = QSpinBox()
+        self.spin_cache_reuse.setRange(0, 65536)
+        self.spin_cache_reuse.setValue(0)
+        self.spin_cache_reuse.setSpecialValueText(t('0 = 不设置'))
+        self.spin_cache_reuse.setToolTip(
+            t('复用缓存时的最小块大小（--cache-reuse N，0 = 不设置/关闭）。\n'
+              '命中前面内容时通过 KV 移位复用缓存，减少重复预填充，长对话提速明显。'))
+        grid.addWidget(self.spin_cache_reuse, 5, 3)
+
+        grid.addWidget(QLabel(t('槽位相似度:')), 5, 4)
+        self.spin_sps = QDoubleSpinBox()
+        self.spin_sps.setRange(-1.0, 1.0)
+        self.spin_sps.setSingleStep(0.05)
+        self.spin_sps.setDecimals(2)
+        self.spin_sps.setValue(-1.0)
+        self.spin_sps.setSpecialValueText(t('-1 = 不设置'))
+        self.spin_sps.setToolTip(
+            t('请求与某个 slot 历史提示词的最低相似度（--slot-prompt-similarity，取值 0~1，-1 = 不设置/引擎默认 0.1）。\n'
+              '达到阈值才复用该 slot 已缓存的提示词，提高缓存命中；0 = 关闭。'))
+        grid.addWidget(self.spin_sps, 5, 5)
+
+        grid.addWidget(QLabel(t('统一KV缓存:')), 5, 6)
+        self.combo_kv_unified = QComboBox()
+        self.combo_kv_unified.addItem(t('默认（不传参数）'), "")
+        self.combo_kv_unified.addItem(t('开启 (--kv-unified)'), "on")
+        self.combo_kv_unified.addItem(t('关闭 (--no-kv-unified)'), "off")
+        self.combo_kv_unified.setToolTip(
+            t('所有并行 slot 是否共用一个统一 KV 缓冲（--kv-unified / --no-kv-unified）。\n'
+              '默认不传：llama.cpp 在并行 slots 为自动时启用统一缓存，显式指定 slots 时关闭。\n'
+              '统一后内存利用率更高，但各 slot 的上下文会互相挤占。'))
+        grid.addWidget(self.combo_kv_unified, 5, 7)
+
+        # ---- 第 6 行（v0.7.5）：服务端行为开关 ----
+        self.check_tools = QCheckBox(t('启用内置工具(all)'))
+        self.check_tools.setToolTip(
+            t('开启实验性的内置 Agent 工具（--tools all：读文件/写文件/搜索/执行命令等）。\n'
+              '⚠ 仅用于可信的本机环境：开启后模型可读写文件、执行 shell 命令；为安全会限制 CORS 到 localhost。\n'
+              '需要白名单可在「附加参数」自行写 --tools read_file,get_info（不要同时勾选本项）。'))
+        grid.addWidget(self.check_tools, 6, 0, 1, 2)
+
+        self.check_no_webui = QCheckBox(t('禁用内置聊天界面'))
+        self.check_no_webui.setToolTip(
+            t('关闭 llama-server 自带的 Llama Chat 网页界面（--no-webui）。\n'
+              '只提供 API 时勾选更省资源；勾选后「自动打开浏览器」会打开空页面，建议同时取消。'))
+        grid.addWidget(self.check_no_webui, 6, 2, 1, 2)
+
+        self.check_no_chat_special = QCheckBox(t('禁止解析输入特殊token'))
+        self.check_no_chat_special.setToolTip(
+            t('禁止把用户输入里的 special token 当特殊标记解析（--no-chat-input-special，llama.cpp v1.2.0+）。\n'
+              '默认 llama.cpp 会解析输入中的 <|im_start|> 等标记；勾选后按普通文本处理，可防止提示词注入/越权切换角色。\n'
+              '需要较新的引擎才支持，旧版引擎会自动忽略此勾选。'))
+        grid.addWidget(self.check_no_chat_special, 6, 4, 1, 2)
+
+        self.check_mmproj_gpu = QCheckBox(t('视觉投影器放 GPU'))
+        self.check_mmproj_gpu.setChecked(True)
+        self.check_mmproj_gpu.setToolTip(
+            t('视觉投影器（mmproj）是否放到 GPU（默认开启）。\n'
+              '取消勾选会发送 --no-mmproj-offload，把视觉编码器留在 CPU：省显存，但读图明显变慢。'))
+        grid.addWidget(self.check_mmproj_gpu, 6, 6, 1, 2)
+
+        # ---- 第 7 行（v0.7.5）：稠密 FFN 卸载 / 张量覆盖 ----
+        grid.addWidget(QLabel(t('FFN层放CPU:')), 7, 0)
+        self.spin_n_cpu_ffn = QSpinBox()
+        self.spin_n_cpu_ffn.setRange(0, 512)
+        self.spin_n_cpu_ffn.setValue(0)
+        self.spin_n_cpu_ffn.setSpecialValueText(t('0 = 不设置'))
+        self.spin_n_cpu_ffn.setToolTip(
+            t('把前 N 层稠密 FFN 权重放到 CPU（--n-cpu-ffn N，0 = 不设置）。\n'
+              '只对稠密模型有效（MoE 专家请用 --n-cpu-moe）；显存不够时比整层放 CPU 更细粒度。'))
+        grid.addWidget(self.spin_n_cpu_ffn, 7, 1)
+
+        grid.addWidget(QLabel(t('张量覆盖(-ot):')), 7, 2)
+        self.edit_override_tensor = QLineEdit()
+        self.edit_override_tensor.setPlaceholderText(t('例如: blk\\.0\\.ffn_.*=CPU'))
+        self.edit_override_tensor.setToolTip(
+            t('手动指定某类张量放到哪种设备（--override-tensor pattern=type,...）。\n'
+              '例：blk\\.0\\.ffn_.*=CPU 把第 0 层 FFN 放 CPU；高级用法，不确定别填。'))
+        grid.addWidget(self.edit_override_tensor, 7, 3, 1, 5)
+
+        # ---- 第 9/10 行：自定义对话模板 + 附加参数（v0.7.0）----
         # 两个都是「兜底通道」：模板救模型没带模板/模板坏了的急，附加参数覆盖
         # 界面还没收录的所有 llama.cpp 参数。多行文本框独占整行宽度。
-        grid.addWidget(QLabel(t('自定义对话模板:')), 7, 0, 1, 8)
+        grid.addWidget(QLabel(t('自定义对话模板:')), 9, 0, 1, 8)
         self.edit_chat_tpl = QPlainTextEdit()
         self.edit_chat_tpl.setPlaceholderText(t('留空 = 使用模型内置模板'))
         self.edit_chat_tpl.setMaximumHeight(76)
@@ -411,9 +511,9 @@ class LayoutBasicMixin:
               '留空 = 不传该参数（用模型内置模板）。\n'
               '导出 .bat 时模板会自动写成 bat 同目录的随附 .jinja 文件（--chat-template-file），\n'
               '双击启动不受模板里的换行/引号影响。'))
-        grid.addWidget(self.edit_chat_tpl, 8, 0, 1, 8)
+        grid.addWidget(self.edit_chat_tpl, 10, 0, 1, 8)
 
-        grid.addWidget(QLabel(t('附加参数:')), 9, 0, 1, 8)
+        grid.addWidget(QLabel(t('附加参数:')), 11, 0, 1, 8)
         self.edit_extra_args = QPlainTextEdit()
         self.edit_extra_args.setPlaceholderText(t('例如: --seed 42 --min-p 0.05'))
         self.edit_extra_args.setMaximumHeight(56)
@@ -422,7 +522,7 @@ class LayoutBasicMixin:
               '按 shell 规则拆分：含空格的值用引号包住。\n'
               '例如：--seed 42 --min-p 0.05 --no-webui\n'
               '引号不配对时整段忽略，避免把半截参数传给 llama-server。'))
-        grid.addWidget(self.edit_extra_args, 10, 0, 1, 8)
+        grid.addWidget(self.edit_extra_args, 12, 0, 1, 8)
 
         # ---- 「生成参数」分组：每行 4 组 ----
         # 第 0 行末尾：批大小（前三组 上下文预设/上下文长度/预测Token 在 _build_basic）
@@ -537,10 +637,29 @@ class LayoutBasicMixin:
               '算出该卸载几层（--n-cpu-moe N）与专家缓存（--moe-cache-mib）。\n'
               '换模型或改上下文长度后再选一次即可重算；提示行写明计算过程。'))
         self._gen_grid.addWidget(self.combo_moe_preset, 3, 7)
+
+        # ---- 第 4 行（v0.7.5）：MoE 自动适配 / host 内存缓存层（对应 v1.2.0 之后 nightly 新参数）----
+        self.check_moe_cache_fit = QCheckBox(t('MoE缓存自动适配'))
+        self.check_moe_cache_fit.setToolTip(
+            t('让引擎按空闲显存/内存自动挑选 MoE 缓存参数（--moe-cache-fit，v1.2.0 之后的 nightly 才有）：\n'
+              '自动补全 --n-cpu-moe、--moe-cache-mib、--moe-cache-host-mib、--load-mode、线程、批大小等未显式设置的参数。\n'
+              '显式填写的项优先，不会被覆盖；旧版引擎会自动忽略本项。'))
+        self._gen_grid.addWidget(self.check_moe_cache_fit, 5, 0, 1, 2)
+        self._gen_grid.addWidget(QLabel(t('Host缓存(MiB):')), 5, 2)
+        self.spin_moe_cache_host = QSpinBox()
+        self.spin_moe_cache_host.setRange(0, 1048576)
+        self.spin_moe_cache_host.setValue(0)
+        self.spin_moe_cache_host.setSpecialValueText(t('0 = 不设置'))
+        self.spin_moe_cache_host.setToolTip(
+            t('MoE 缓存的 host 内存层大小（--moe-cache-host-mib N，0 = 不设置）。\n'
+              '用于模型连内存都放不下时，在 MoE 缓存与模型文件之间加一层 host RAM 缓冲；\n'
+              '需配合 --moe-cache-mib 或 --moe-cache-fit。仅 v1.2.0 之后的 nightly 引擎支持。'))
+        self._gen_grid.addWidget(self.spin_moe_cache_host, 5, 3)
+
         self.label_moe_hint = QLabel(t('MoE 模型显存不足时优先用「前 N 层放 CPU」'))
         self.label_moe_hint.setStyleSheet("color: #8a8a8a;")
         self.label_moe_hint.setWordWrap(True)
-        self._gen_grid.addWidget(self.label_moe_hint, 4, 2, 1, 6)
+        self._gen_grid.addWidget(self.label_moe_hint, 6, 2, 1, 6)
 
         # 第 4 行：微批（-ub）。它和「批大小」不是一回事：
         #   （12-09 用户要求下移一行：给 MoE 行让位）

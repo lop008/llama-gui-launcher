@@ -136,6 +136,8 @@ class BatIOMixin:
                 warns.append(t('视觉模型：未找到“{0}”').format(os.path.basename(str(kv['mmproj']))))
 
         self._loading = True
+        _imp_mlock = _imp_nommap = False
+        _imp_lm = ""
         try:
             if "ctx" in kv:
                 v = _int(kv["ctx"], t('上下文长度'), 256, 1048576)
@@ -213,20 +215,25 @@ class BatIOMixin:
             if "cont_batching" in kv:
                 self.check_cont.setChecked(True)
                 applied += 1
+            if "no_cont_batching" in kv:
+                self.check_cont.setChecked(False)
+                applied += 1
+            # v0.7.5：加载模式合并到下拉；--mlock / --no-mmap / --direct-io / -lm 旧写法
+            # 统一在循环结束后折算进 combo_load_mode，避免先后覆盖
             if "mlock" in kv:
-                self.check_mlock.setChecked(True)
+                _imp_mlock = True
                 applied += 1
             if "no_mmap" in kv:
-                self.check_mmap.setChecked(True)
+                _imp_nommap = True
+                applied += 1
+            if "direct_io" in kv:
+                _imp_lm = "dio"
                 applied += 1
             if "load_mode" in kv:
-                # 新版 llama.cpp 的 -lm/--load-mode 反推界面勾选：
-                # mmap+mlock = 只勾「锁定内存」；mlock = 锁定且不 mmap；dio = 不走 mmap
-                # 与本软件 cmd_builder.load_mode_args 的映射保持一致（禁用 mmap → none）
-                lm = str(kv["load_mode"]).strip().lower()
-                self.check_mlock.setChecked(lm.endswith("mlock"))
-                self.check_mmap.setChecked(lm in ("mlock", "none", "dio"))
-                applied += 1
+                _lm_in = str(kv["load_mode"]).strip().lower()
+                if _lm_in in ("auto", "none", "mmap", "mlock", "mmap+mlock", "dio"):
+                    _imp_lm = _lm_in
+                    applied += 1
             if "spec_type" in kv:
                 # 导入的 .bat 写了 --spec-type：按取值反选「投机方式」下拉。
                 # 认不出（none / 本机没有的方式）就不动，避免把用户的配置改坏。
@@ -240,6 +247,73 @@ class BatIOMixin:
             if "jinja" in kv:
                 self.check_jinja.setChecked(True)
                 applied += 1
+            if "no_jinja" in kv:
+                self.check_jinja.setChecked(False)
+                applied += 1
+            if "reasoning_effort" in kv:
+                _eff = str(kv["reasoning_effort"]).strip().lower()
+                _ei = self.combo_reasoning.findData(_eff)
+                if _ei >= 0:
+                    self.combo_reasoning.setCurrentIndex(_ei)
+                    applied += 1
+            # v0.7.5 新增参数（值类）
+            for _key, _spin, _label, _lo, _hi in (
+                ("ctx_checkpoints", self.spin_ctxcp, t('上下文检查点'), 0, 1024),
+                ("cache_reuse", self.spin_cache_reuse, t('KV缓存复用'), 0, 65536),
+                ("n_cpu_ffn", self.spin_n_cpu_ffn, t('FFN层放CPU'), 0, 512),
+                ("moe_cache_mib", self.spin_moe_cache, t('专家缓存(MiB)'), 0, 1048576),
+                ("moe_cache_host_mib", self.spin_moe_cache_host, t('Host缓存(MiB)'), 0, 1048576),
+                ("moe_layers", self.spin_moe_layers, t('MoE层数'), 0, 512),
+            ):
+                if _key in kv:
+                    _v = _int(kv[_key], _label, _lo, _hi)
+                    if _v is not None:
+                        _spin.setValue(_v)
+            if "slot_prompt_similarity" in kv:
+                _v = _float(kv["slot_prompt_similarity"], t('槽位相似度'), 0.0, 1.0)
+                if _v is not None:
+                    self.spin_sps.setValue(_v)
+            if "override_tensor" in kv:
+                self.edit_override_tensor.setText(str(kv["override_tensor"]))
+                applied += 1
+            if "tools" in kv:
+                _tv = str(kv["tools"]).strip().lower()
+                # --tools all 才能直接对应「启用内置工具」勾选框；白名单留给附加参数
+                if _tv == "all" or "all" in [x.strip() for x in _tv.split(",")]:
+                    self.check_tools.setChecked(True)
+                    applied += 1
+                else:
+                    warns.append(t('内置工具：仅支持 all 自动导入，其它白名单请写到附加参数'))
+            # v0.7.5 新增参数（开关类）
+            if "no_chat_input_special" in kv:
+                self.check_no_chat_special.setChecked(True)
+                applied += 1
+            if "no_webui" in kv:
+                self.check_no_webui.setChecked(True)
+                applied += 1
+            if "no_mmproj_offload" in kv:
+                self.check_mmproj_gpu.setChecked(False)
+                applied += 1
+            if "mmproj_offload" in kv:
+                self.check_mmproj_gpu.setChecked(True)
+                applied += 1
+            if "moe_cache_fit" in kv:
+                self.check_moe_cache_fit.setChecked(True)
+                applied += 1
+            if "kv_unified" in kv:
+                _ki = self.combo_kv_unified.findData("on")
+                self.combo_kv_unified.setCurrentIndex(_ki if _ki >= 0 else 0)
+                applied += 1
+            if "no_kv_unified" in kv:
+                _ki = self.combo_kv_unified.findData("off")
+                self.combo_kv_unified.setCurrentIndex(_ki if _ki >= 0 else 0)
+                applied += 1
+            if "reasoning_mode" in kv:
+                _rm = str(kv["reasoning_mode"]).strip().lower()
+                _ri = self.combo_thinking.findData(_rm)
+                if _ri >= 0:
+                    self.combo_thinking.setCurrentIndex(_ri)
+                    applied += 1
             if "chat_template_kwargs" in kv:
                 raw = str(kv["chat_template_kwargs"]).strip()
                 if len(raw) >= 2 and raw[0] == '"' and raw[-1] == '"':
@@ -284,6 +358,18 @@ class BatIOMixin:
             if "ssl_key_file" in kv or "ssl_cert_file" in kv:
                 self.check_ssl.setChecked(True)
                 applied += 1
+            # v0.7.5：加载模式折算回填（-lm 优先于旧 --mlock/--no-mmap）
+            if _imp_lm or _imp_mlock or _imp_nommap:
+                if not _imp_lm:
+                    if _imp_mlock and _imp_nommap:
+                        _imp_lm = "mlock"
+                    elif _imp_mlock:
+                        _imp_lm = "mmap+mlock"
+                    else:
+                        _imp_lm = "none"
+                _lmi = self.combo_load_mode.findData(_imp_lm)
+                if _lmi >= 0:
+                    self.combo_load_mode.setCurrentIndex(_lmi)
         finally:
             self._loading = False
         return applied, warns

@@ -21,8 +21,9 @@ from PyQt6.QtWidgets import (
 
 from .llama_updater import (BACKENDS, MODE_ALL, MODE_SERVER, UpdaterError, all_assets,
                             asset_backend, asset_platform, backup_launcher_dir, backends_in,
-                            get_local_version_info, install_from_zip, latest_stable_release,
-                            list_releases, release_web_url, schedule_self_update)
+                            fetch_nightly_tag, get_local_version_info, install_from_zip,
+                            is_platform_asset, latest_stable_release,
+                            list_releases, release_web_url, runtime_assets, schedule_self_update)
 from .model_downloader import ModelDownloader
 from .model_scanner import human_size
 from .i18n import t
@@ -52,6 +53,17 @@ class _ListWorker(QThread):
                     rels.insert(0, latest)
             except Exception:
                 pass
+            # v0.7.5：stable Release 只放 nightly-tag.txt 指针 → 后台线程里解析出对应 nightly 构建号
+            for rel in rels:
+                try:
+                    tag = str(rel.get("tag") or "")
+                    has_bin = any(is_platform_asset(a.get("name", "")) for a in rel.get("assets", []))
+                    if tag.startswith("v") and not has_bin:
+                        nt = fetch_nightly_tag(rel)
+                        if nt:
+                            rel["nightly_tag"] = nt
+                except Exception:
+                    pass
             local = get_local_version_info(self._exe) if self._exe else {}
             self.ok.emit(rels, local)
         except Exception as e:
@@ -251,7 +263,7 @@ class UpdaterTab(QWidget):
         opt.setSpacing(8)
         self.chk_all_files = QCheckBox(t('安装 zip 内全部文件（含工具/示例，默认仅 server+DLL）'))
         opt.addWidget(self.chk_all_files)
-        # v0.7.1：安装范围偏好落盘（setChecked 触发的保存写回同值，无循环）
+        # v0.7.5：安装范围偏好落盘（setChecked 触发的保存写回同值，无循环）
         self.chk_all_files.toggled.connect(lambda _=False: self._save_install_pref())
         self.chk_all_files.setChecked(bool(self._pref("upd_install_all", False)))
         opt.addStretch(1)
@@ -357,8 +369,9 @@ class UpdaterTab(QWidget):
                 continue
             seen.add(tag)
             assets = all_assets(rel)
+            rt = runtime_assets(rel)
             self._releases.append({"release": rel, "assets": assets})
-            self._append_release_rows(rel, assets)
+            self._append_release_rows(rel, assets, rt)
         self._refresh_backend_options()
         self._apply_filter()
         self._fit_op_column()
@@ -372,35 +385,48 @@ class UpdaterTab(QWidget):
             self.label_status.setText(t('加载失败'))
         QMessageBox.critical(self, t('加载失败'), t('获取版本列表失败：\n{0}').format(msg))
 
-    def _append_release_rows(self, rel, assets):
-        if not assets:
+    def _append_release_rows(self, rel, assets, runtime=None):
+        runtime = runtime or []
+        if not assets and not runtime:
             self._append_placeholder_row(rel)
             return
         for a in assets:
-            self._append_asset_row(rel, a)
+            self._append_asset_row(rel, a, "asset")
+        # v0.7.5：Windows CUDA 运行库（cudart-*.zip）单独列出，可下载可安装
+        for a in runtime:
+            self._append_asset_row(rel, a, "runtime")
 
-    def _append_asset_row(self, rel, asset):
+    def _append_asset_row(self, rel, asset, kind="asset"):
         r = self.table.rowCount()
         self.table.insertRow(r)
         key = f"{rel['tag']}::{asset['name']}"
-        self._row_meta[r] = {"release": rel, "asset": asset, "key": key, "kind": "asset"}
+        self._row_meta[r] = {"release": rel, "asset": asset, "key": key, "kind": kind}
 
         cb = QCheckBox()
         cb.setStyleSheet("margin-left: 8px;")
         cb.setProperty("row_key", key)
+        if kind != "asset":
+            cb.setEnabled(False)              # 运行库不进批量勾选，单独点「安装」即可
         self.table.setCellWidget(r, 0, cb)
 
         it_name = QTableWidgetItem(asset["name"])
-        plat, backend = asset_platform(asset["name"]), asset_backend(asset["name"])
-        it_name.setToolTip(t('平台: {0}    后端: {1}\n大小: {2}\n{3}').format(
-            plat, backend, human_size(asset['size']), asset['url']))
+        if kind == "runtime":
+            plat, backend = "win", "cuda"
+            tip = t('Windows CUDA 运行库（可选）：\n平台: {0}    后端: {1}\n大小: {2}\n{3}\n'
+                    '装到同一目录即可补齐 cudart DLL，供 CUDA 版 llama-server 使用。').format(
+                        plat, backend, human_size(asset['size']), asset['url'])
+        else:
+            plat, backend = asset_platform(asset["name"]), asset_backend(asset["name"])
+            tip = t('平台: {0}    后端: {1}\n大小: {2}\n{3}').format(
+                plat, backend, human_size(asset['size']), asset['url'])
+        it_name.setToolTip(tip)
         self.table.setItem(r, 1, it_name)
         self.table.setItem(r, 2, QTableWidgetItem(rel["tag"]))
         self.table.setItem(r, 3, QTableWidgetItem(rel["published_at"]))
         channel = t('预发布') if rel["prerelease"] else t('稳定')
         self.table.setItem(r, 4, QTableWidgetItem(channel))
 
-        status, tone = self._row_status(rel, asset)
+        status, tone = self._row_status(rel, asset, kind)
         st_item = QTableWidgetItem(status)
         if tone == "muted":
             st_item.setForeground(QBrush(QColor("#8a8a8a")))
@@ -412,7 +438,7 @@ class UpdaterTab(QWidget):
             "dl_btn": op[1], "install_btn": op[3],
             "progress": op[2], "downloaded": False, "dest": "",
             "name": asset["name"], "url": asset["url"], "tag": rel["tag"],
-            "size": asset.get("size", 0), "rel": rel,
+            "size": asset.get("size", 0), "rel": rel, "kind": kind,
         }
         dest = self._tmp_path(rel["tag"], asset["name"])
         if plat != "win":
@@ -436,22 +462,36 @@ class UpdaterTab(QWidget):
         cb.setEnabled(False)
         cb.setStyleSheet("margin-left: 8px;")
         self.table.setCellWidget(r, 0, cb)
-        item = QTableWidgetItem(t('（该版本未提供预编译包）'))
-        item.setToolTip(t('GitHub Release「{0}」只有源码/说明文件，没有 llama-*-bin-* 的预编译包。')
-                        .format(rel['tag']))
+        nt = str(rel.get("nightly_tag") or "").strip()
+        if nt:
+            # v0.7.5：stable Release 只放 nightly-tag.txt 指针 → 明确告诉用户对应哪个 nightly 构建
+            item = QTableWidgetItem(t('（该版本未提供预编译包，指向 nightly {0}）').format(nt))
+            item.setToolTip(
+                t('GitHub Release「{0}」只有源码/说明文件，预编译包由对应的 nightly 构建提供\n'
+                  '（nightly-tag.txt → {1}）。点击右侧按钮前往该 nightly 下载。').format(rel['tag'], nt))
+            btn_txt = t('前往 {0}').format(nt)
+            target_tag = nt
+            status_txt = t('指向 nightly {0}').format(nt)
+        else:
+            item = QTableWidgetItem(t('（该版本未提供预编译包）'))
+            item.setToolTip(t('GitHub Release「{0}」只有源码/说明文件，没有 llama-*-bin-* 的预编译包。')
+                            .format(rel['tag']))
+            btn_txt = t('打开 Release')
+            target_tag = rel["tag"]
+            status_txt = t('无预编译包')
         self.table.setItem(r, 1, item)
         self.table.setItem(r, 2, QTableWidgetItem(rel["tag"]))
         self.table.setItem(r, 3, QTableWidgetItem(rel["published_at"]))
         self.table.setItem(r, 4, QTableWidgetItem(t('稳定') if not rel["prerelease"] else t('预发布')))
-        status = QTableWidgetItem(t('无预编译包'))
+        status = QTableWidgetItem(status_txt)
         status.setForeground(QBrush(QColor("#8a8a8a")))
         self.table.setItem(r, 5, status)
         w = QWidget()
         lay = QHBoxLayout(w)
         lay.setContentsMargins(2, 2, 2, 2)
-        btn = QPushButton(t('打开 Release'))
+        btn = QPushButton(btn_txt)
         btn.setProperty("variant", "ghost")
-        btn.clicked.connect(lambda _=False, tag=rel["tag"]: QDesktopServices.openUrl(QUrl(release_web_url(tag))))
+        btn.clicked.connect(lambda _=False, tag=target_tag: QDesktopServices.openUrl(QUrl(release_web_url(tag))))
         lay.addWidget(btn)
         lay.addStretch(1)
         self._note_op_width(w)
@@ -509,7 +549,7 @@ class UpdaterTab(QWidget):
             pass
 
     def _save_install_pref(self):
-        """v0.7.1：「安装 zip 内全部文件」范围偏好落盘。"""
+        """v0.7.5：「安装 zip 内全部文件」范围偏好落盘。"""
         self._set_pref("upd_install_all", bool(self.chk_all_files.isChecked()))
         try:
             self.mw.cfg.save()
@@ -540,7 +580,7 @@ class UpdaterTab(QWidget):
         于是勾「仅显示已下载」会冒出一堆其实没下载的包。
         """
         meta = self._row_meta.get(row) or {}
-        if meta.get("kind") != "asset":
+        if meta.get("kind") not in ("asset", "runtime"):
             return False
         st = self._state.get(meta["key"]) or {}
         if st.get("downloaded") and self._file_ok(str(st.get("dest") or "")):
@@ -572,8 +612,12 @@ class UpdaterTab(QWidget):
                     show = False
             elif show:
                 name = meta["asset"]["name"]
-                plat_ok = (not only_win) or asset_platform(name) == "win"
-                backend_ok = (not backends) or asset_backend(name) in backends
+                if meta.get("kind") == "runtime":
+                    # 运行库（cudart）：视为 Windows 包，不受后端筛选影响
+                    plat_ok, backend_ok = True, True
+                else:
+                    plat_ok = (not only_win) or asset_platform(name) == "win"
+                    backend_ok = (not backends) or asset_backend(name) in backends
                 if not (plat_ok and backend_ok):
                     show = False
             self.table.setRowHidden(r, not show)
@@ -597,18 +641,21 @@ class UpdaterTab(QWidget):
         return keys
 
     # ------------------------------------------------------------- 状态
-    def _row_status(self, rel, asset):
+    def _row_status(self, rel, asset, kind="asset"):
         tag = rel["tag"]
         cur = self._current_version or {}
         build = cur.get("build") or ""
         version = cur.get("version") or ""
-        if build and tag == build:
-            return t('当前版本'), "ok"
-        if version and tag.lstrip("v") == version.lstrip("v"):
-            return t('当前版本'), "ok"
+        if kind != "runtime":
+            if build and tag == build:
+                return t('当前版本'), "ok"
+            if version and tag.lstrip("v") == version.lstrip("v"):
+                return t('当前版本'), "ok"
         dest = self._tmp_path(tag, asset["name"])
         if self._file_ok(dest):
             return t('已下载'), "ok"
+        if kind == "runtime":
+            return t('运行库（可选）'), "muted"
         if tag.startswith("v") and not all_assets(rel):
             return t('无预编译包'), "muted"
         return t('可下载'), "muted"
@@ -777,7 +824,7 @@ class UpdaterTab(QWidget):
         st = self._state.get(key)
         if not st:
             return
-        if asset_platform(st["name"]) != "win":
+        if st.get("kind", "asset") != "runtime" and asset_platform(st["name"]) != "win":
             QMessageBox.information(
                 self, t('提示'),
                 t('「{0}」不是 Windows 包，不能安装到本机（下载备用可以）。').format(st["name"]))

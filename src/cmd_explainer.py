@@ -16,16 +16,20 @@ from .i18n import t
 # 需要跟一个取值的参数（布尔开关不在这里）。判断「这个参数带不带值」靠它，
 # 而不是「下一个 token 是不是以 - 开头」—— 后者会被 -2.0 这类负数取值骗到。
 VALUE_FLAGS = {
-    "-m", "--model", "--mmproj", "-ngl", "-c", "-np", "-fa", "-b", "-ub",
+    "-m", "--model", "--mmproj", "-ngl", "-c", "-np", "-fa", "-b", "-ub", "-t", "--threads",
     "-ctk", "-ctv", "-sm", "-ts", "-dev", "-a", "-n", "--temp", "--top-k",
     "--top-p", "--repeat-penalty", "--host", "--port", "--api-key", "--timeout",
     "--reasoning", "--reasoning-budget", "--chat-template-kwargs", "--spec-type",
     "--spec-draft-model", "--spec-draft-n-max", "--n-cpu-moe", "--moe-cache-mib",
     "--ssl-key-file", "--ssl-cert-file", "--chat-template", "--chat-template-file",
+    # v0.7.5 新增收录
+    "--tools", "--ctx-checkpoints", "--cache-reuse", "--slot-prompt-similarity",
+    "--n-cpu-ffn", "--override-tensor", "-ot", "--moe-cache-host-mib",
+    "--reasoning-effort", "-lm", "--load-mode",
 }
 
 # 长写法 → 表内 key，避免同一条说明写两遍
-ALIAS = {"--model": "-m"}
+ALIAS = {"--model": "-m", "--load-mode": "-lm", "--override-tensor": "-ot", "--threads": "-t"}
 
 # 参数作用说明。key 用中文原文（界面语言由 t() 在取用时才翻译，切语言立即生效）。
 DESC = {
@@ -37,6 +41,7 @@ DESC = {
     "-fa": "Flash Attention：长上下文时更快、更省显存，新硬件建议开启。",
     "-b": "批大小：处理 prompt 时一次喂给模型的 token 数，越大读长文越快。",
     "-ub": "单批 token 上限：与 -b 配合，在吞吐和显存之间找平衡。",
+    "-t": "用于计算的 CPU 线程数（-t）。\n-1 = 自动（使用全部逻辑核心）。",
     "-ctk": "K 缓存量化格式：KV 缓存的一半，用一点精度换大量显存，长上下文时收益最明显。",
     "-ctv": "V 缓存量化格式：KV 缓存的另一半，作用与 -ctk 相同。",
     "-sm": "多显卡切分方式：按层切（layer）/ 按行切（row）/ 不切（none）。",
@@ -70,6 +75,24 @@ DESC = {
     "--cont-batching": "连续批处理：长短请求交替执行，并行时不再互相干等。",
     "--ssl-key-file": "HTTPS 私钥文件，与证书配合对外提供 https:// 访问。",
     "--ssl-cert-file": "HTTPS 证书文件（自签名），客户端需要信任它或跳过校验。",
+    # ---- v0.7.5 对齐 llama.cpp v1.2.0 / master 新增 ----
+    "--no-jinja": "停用模型内置的 Jinja 对话模板：llama.cpp 现在默认启用 Jinja，取消勾选时发这个开关，改用内置硬编码模板。",
+    "--no-cont-batching": "关闭连续批处理：llama.cpp 默认开启连续批处理，取消勾选时发这个开关。",
+    "--no-chat-input-special": "禁止把用户输入里的特殊 token 当特殊标记解析（v1.2.0+）：按普通文本处理，防止提示词注入/越权切换角色。",
+    "--no-webui": "关闭 llama-server 自带的 Llama Chat 网页界面，只提供 API。",
+    "--tools": "开启内置 Agent 工具（all = 读文件/写文件/搜索/执行命令等；实验性功能，仅限可信本机环境）。",
+    "--ctx-checkpoints": "每个 slot 最多保留的上下文检查点数，用于多轮长对话快速回退/复用中间状态；越大越吃内存。",
+    "--cache-reuse": "KV 缓存复用最小块大小：命中前面内容时通过 KV 移位复用缓存，减少重复预填充。",
+    "--kv-unified": "所有并行 slot 共用一个统一 KV 缓冲，内存利用率更高，但各 slot 上下文会互相挤占。",
+    "--no-kv-unified": "关闭统一 KV 缓冲：每个 slot 各自持有独立 KV 缓存。",
+    "--slot-prompt-similarity": "请求与某个 slot 历史提示词的最低相似度，达到阈值才复用该 slot 已缓存的提示词。",
+    "--no-mmproj-offload": "视觉投影器（mmproj）不放到 GPU，留在 CPU：省显存，但读图变慢。",
+    "--n-cpu-ffn": "把前 N 层稠密 FFN 权重放到 CPU，显存不够时比整层放 CPU 更细粒度（只对稠密模型有效）。",
+    "-ot": "手动指定某类张量放到哪种设备，例如 blk\\.0\\.ffn_.*=CPU。",
+    "-lm": "模型加载模式：auto / none / mmap / mlock / mmap+mlock / dio，决定是否 mmap、是否锁定内存。",
+    "--moe-cache-fit": "让引擎按空闲显存/内存自动挑选 MoE 缓存参数（只补全未显式填写的项，需较新的 nightly 引擎）。",
+    "--moe-cache-host-mib": "MoE 缓存的 host 内存层大小（MiB）：模型连内存都放不下时，在专家缓存与模型文件之间加一层缓冲。",
+    "--reasoning-effort": "思考强度（新引擎原生参数）：控制模型思考深度，取值如 minimal/low/medium/high 等，需启用 Jinja。",
 }
 
 # 少数参数值得把「当前取值」也讲清楚，否则用户看不出这个数字意味着什么
@@ -81,6 +104,14 @@ VALUE_HINT = {
     "--n-cpu-moe": "当前：前 {0} 层的专家放 CPU（数值越大越省显存、也越慢）。",
     "--moe-cache-mib": "当前：为 CPU 专家缓存 {0} MiB。",
     "--spec-draft-n-max": "当前：每轮最多猜 {0} 个 token。",
+    "-lm": "当前加载模式：{0}。",
+    "--reasoning-effort": "当前思考强度：{0}（需要模型模板支持 reasoning_effort）。",
+    "--ctx-checkpoints": "当前：每个 slot 最多保留 {0} 个上下文检查点。",
+    "--cache-reuse": "当前：KV 缓存复用块大小 {0}。",
+    "--slot-prompt-similarity": "当前：提示词相似度阈值 {0}。",
+    "--n-cpu-ffn": "当前：前 {0} 层的稠密 FFN 放在 CPU。",
+    "--moe-cache-host-mib": "当前：host 内存缓存层 {0} MiB。",
+    "--tools": "当前工具集：{0}。",
 }
 
 UNKNOWN = "未收录的参数：原样交给 llama-server 处理。"

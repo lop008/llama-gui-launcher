@@ -1,6 +1,74 @@
 # LLama 启动器 发布说明 / Release Notes
 
-> 最新版本 / Latest release: **v0.7.0** · 发布日期 / Released: 2026-12-09
+> 最新版本 / Latest release: **v0.7.5** · 发布日期 / Released: 2026-12-29
+
+---
+
+# LLama 启动器 v0.7.5 发布说明 / Release Notes
+
+> 🧩 **全面对齐 llama.cpp v1.2.0 / 最新 nightly**：取消勾选 Jinja 与连续批处理现在真正生效；
+> 🗂️ **加载模式六档下拉**（含 `dio`）、思考强度原生化、MoE 缓存自动适配 / host 缓存层、上下文检查点等新参数全部进界面 / 配置 / bat 导入 / 八国语言。
+> 🚚 **更新器**解析 `nightly-tag.txt` 指针并列出 `cudart-*.zip` 运行库；**监控**修复 `/slots` 嵌套 `n_decoded`；**BAT 校验**修正 `-rea` 并补全白名单。
+> 合并未单独发布的 v0.7.1（下载页 / 更新页偏好落盘）。本版为源码定版，尚未打包发布。
+
+## English
+
+### Highlights
+
+- **Jinja & continuous-batching opt-out now work** — both are on by default in llama.cpp;
+  unchecking now emits `--no-jinja` / `--no-cont-batching`, and Jinja defaults to on.
+- **Load-mode dropdown (`-lm` / `--load-mode`)** — replaces the old mlock / disable-mmap
+  checkboxes with default / auto / none / mmap / mlock / mmap+mlock / dio. Old engines get
+  the legacy flag translation; old configs migrate automatically.
+- **New llama.cpp flags** — native `--reasoning-effort` (old engines fall back to
+  `--chat-template-kwargs`), `--no-chat-input-special`, `--no-webui`, `--tools all` (with a
+  safety warning), `--ctx-checkpoints`, `--cache-reuse`, `--kv-unified` / `--no-kv-unified`,
+  `--slot-prompt-similarity`, `--no-mmproj-offload`, `--n-cpu-ffn`, `--override-tensor`,
+  `--moe-cache-fit`, `--moe-cache-host-mib`.
+- **KV `f8_e4m3`** — added to KV type choices and the VRAM estimator (also fills in
+  `q5_0` / `q5_1` and corrects `q4_1`).
+- **Updater** — parses the `nightly-tag.txt` pointer of binary-less stable releases and
+  links to the matching nightly build; lists `cudart-*.zip` as an optional installable runtime.
+- **Fixes** — `/slots` real-time speed reads nested `next_token[].n_decoded`; BAT import and
+  validator are aligned (including the `-rea` → reasoning-mode fix); 106 keys added per
+  locale table with zero missing keys. v0.7.1 preference persistence is folded in.
+
+### Downloads
+
+| File | Description |
+|------|-------------|
+| `LLama-Launcher-v0.7.5-win-x64.zip` | Single-file build (x64) — extract and run `LLama-Launcher.exe` |
+| `LLama-Launcher-v0.7.5-win-x64-portable.zip` | Portable build (x64) — extract and run |
+
+> Since v0.7.0, releases ship x64 only by default; ARM64 packages / `Arm64.bat` are separate.
+> v0.7.5 is finalized in source and has not been packaged or published yet.
+
+## 中文
+
+### 更新要点
+
+- **Jinja / 连续批处理取消勾选真正生效**：llama.cpp 两者默认开启；取消勾选会下发
+  `--no-jinja` / `--no-cont-batching`；Jinja 默认值改为开启。
+- **加载模式下拉（`-lm` / `--load-mode`）**：旧 mlock / 禁用 mmap 两复选框合并为默认 /
+  auto / none / mmap / mlock / mmap+mlock / dio 六档；旧引擎自动翻译旧写法，旧配置自动迁移。
+- **对齐新参数**：`--reasoning-effort`（新引擎原生化，旧引擎回退 `--chat-template-kwargs`）、
+  `--no-chat-input-special`、`--no-webui`、`--tools all`（带安全提示）、`--ctx-checkpoints`、
+  `--cache-reuse`、`--kv-unified/--no-kv-unified`、`--slot-prompt-similarity`、
+  `--no-mmproj-offload`、`--n-cpu-ffn`、`--override-tensor`、`--moe-cache-fit`、`--moe-cache-host-mib`。
+- **KV 新增 `f8_e4m3`**：进入 KV 类型下拉与显存估算；估算表补齐 `q5_0/q5_1` 并修正 `q4_1`。
+- **更新器**：稳定版 Release 解析 `nightly-tag.txt` 指针并引导前往对应 nightly 构建；
+  `cudart-*.zip` 列为「运行库（可选）」可下载可安装。
+- **修复**：`/slots` 实时速度读取 `next_token` 内嵌 `n_decoded`；BAT 导入 / 校验对齐新参数
+  （修正 `-rea` 映射并补全白名单）；七张语言表各补齐 106 条 key，缺失 0。并入 v0.7.1 偏好落盘。
+
+### 下载
+
+| 文件 | 说明 |
+|------|------|
+| `LLama-Launcher-v0.7.5-win-x64.zip` | 单文件版（x64），解压后双击 `LLama-Launcher.exe` |
+| `LLama-Launcher-v0.7.5-win-x64-portable.zip` | 便携版（x64），解压即用 |
+
+> 自 v0.7.0 起默认只发 x64 两个包；ARM64 包与 `Arm64.bat` 按需另发。本版为源码定版，尚未打包发布。
 
 ---
 

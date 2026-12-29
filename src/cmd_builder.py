@@ -20,14 +20,36 @@ def model_alias(path):
     return base
 
 
-# KV 缓存量化类型（llama.cpp -ctk/-ctv 允许值）
-KV_CACHE_TYPES = ["f16", "bf16", "f32", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1"]
+# KV 缓存量化类型（llama.cpp -ctk/-ctv 允许值；v0.7.5 起与 build b13077+ / v1.2.0 对齐，补 f8_e4m3）
+KV_CACHE_TYPES = ["f16", "bf16", "f32", "f8_e4m3", "q8_0", "q4_0", "q4_1", "iq4_nl", "q5_0", "q5_1"]
+
+# 模型加载模式（llama.cpp v0.4.1 起的 -lm/--load-mode 取值）
+LOAD_MODES = ["auto", "none", "mmap", "mlock", "mmap+mlock", "dio"]
 
 # GPU 拆分模式（llama.cpp -sm）
 SPLIT_MODES = ["layer", "row", "tensor", "none"]
 
 
 _SPEC_BY_CLI = {v[0]: (k, v[1]) for k, v in SPEC_CLI.items()}
+
+
+def _engine_has(exe, flag, strict=False):
+    """本机引擎参数表里是否认识 flag（v0.7.5）。
+
+    参数表来自 launch_advisor.engine_flags_cached（后台预热的 llama-server --help 缓存）：
+      - 缓存未就绪 / 取不到（None）：strict=False 按「支持」处理（兼容老行为、不凭空吞参数）；
+        strict=True 按「不支持」处理（新增参数专用：宁可不下发，也不让旧引擎
+        `error: invalid argument` 启动失败）。
+    引擎明确认识 → True；明确不认识 → False。
+    """
+    try:
+        from .launch_advisor import engine_flags_cached
+        engine = engine_flags_cached(exe)
+    except Exception:
+        engine = None
+    if engine is None:
+        return not strict
+    return flag.lower() in engine
 
 
 def _spec_args(s):
@@ -91,12 +113,15 @@ def model_has_experts(model_path):
     return True if state is None else bool(state)
 
 
-def _moe_args(s, model_path=""):
+def _moe_args(s, model_path="", exe=""):
     """MoE 专家卸载参数。
 
     - moe_mode = "cpu"  ：--cpu-moe，全部专家权重放 CPU（最省显存）；
     - moe_mode = "n"    ：--n-cpu-moe N，前 N 层专家放 CPU（MoE 最常用）；
-    - moe_cache_mib > 0 ：--moe-cache-mib N，CPU 专家缓存（llama.cpp 新参数）。
+    - moe_cache_mib > 0 ：--moe-cache-mib N，CPU 专家缓存（llama.cpp 新参数）；
+    - moe_cache_host_mib > 0：--moe-cache-host-mib N，host RAM 层（master/nightly 新增，需引擎支持）；
+    - moe_cache_fit    ：--moe-cache-fit，引擎自动补全未显式设置的 MoE 缓存参数
+      （v1.2.0 之后的 nightly 新增，需引擎明确支持才下发）。
 
     **只对真的有专家权重的模型下发**（v0.6.5 修的 bug）：这三个参数过去只看配置，
     而配置是跨模型留存的——跑完 Inkling-2（MoE）选了「前 N 层放 CPU」，切到
@@ -106,9 +131,11 @@ def _moe_args(s, model_path=""):
     """
     args = []
     mode = str(s.get("moe_mode") or "off").strip().lower()
-    if mode in ("cpu", "n"):
-        if not model_has_experts(model_path):
-            return []                     # 稠密模型 / 明确没有专家权重 → 一个都不下发
+    if not model_has_experts(model_path):
+        return []                         # 稠密模型 / 明确没有专家权重 → 一个都不下发
+    if s.get("moe_cache_fit") and _engine_has(exe, "--moe-cache-fit", strict=True):
+        # 官方语义：只补全「没有显式给出」的参数，手动填的 N/缓存/加载模式仍然优先
+        args.append("--moe-cache-fit")
     if mode == "cpu":
         args.append("--cpu-moe")
     elif mode == "n":
@@ -124,6 +151,12 @@ def _moe_args(s, model_path=""):
         cache = 0
     if cache > 0:
         args += ["--moe-cache-mib", str(cache)]
+    try:
+        host_cache = int(s.get("moe_cache_host_mib", 0) or 0)
+    except (TypeError, ValueError):
+        host_cache = 0
+    if host_cache > 0 and _engine_has(exe, "--moe-cache-host-mib", strict=True):
+        args += ["--moe-cache-host-mib", str(host_cache)]
     return args
 
 
@@ -142,16 +175,21 @@ def _selected_devices(s):
 
 def build_args(model_path, mmproj_path, s, llama_dir, launcher_exe=None):
     args = [get_llama_server(llama_dir, launcher_exe)]
+    exe = args[0]
     args += ["-m", model_path]
     if mmproj_path:
         args += ["--mmproj", mmproj_path]
+        # 视觉投影器默认放 GPU（引擎默认 true）；取消勾选 → --no-mmproj-offload（v0.7.5）
+        if not s.get("mmproj_offload", True):
+            if _engine_has(exe, "--no-mmproj-offload"):
+                args.append("--no-mmproj-offload")
 
     ngl = str(s.get("ngl", "all")).strip()
     if ngl:
         args += ["-ngl", "all" if ngl.lower() == "all" else ngl]
 
-    # ---- MoE 专家卸载（-cmoe / -ncmoe / --moe-cache-mib）----
-    args += _moe_args(s, model_path)
+    # ---- MoE 专家卸载（-cmoe / -ncmoe / --moe-cache-mib / --moe-cache-fit）----
+    args += _moe_args(s, model_path, exe)
 
     ctx = int(s.get("ctx", 0) or 0)
     if ctx > 0:
@@ -165,8 +203,12 @@ def build_args(model_path, mmproj_path, s, llama_dir, launcher_exe=None):
     if fa in ("on", "off", "auto"):
         args += ["-fa", fa]
 
-    if s.get("cont_batching"):
+    # 连续批处理：引擎默认开启（common.h: cont_batching = true）。
+    # v0.7.5 起取消勾选会真正发 --no-cont-batching，而不是什么都不传。
+    if s.get("cont_batching", True):
         args += ["--cont-batching"]
+    elif _engine_has(exe, "--no-cont-batching"):
+        args += ["--no-cont-batching"]
 
     # ---- 多显卡（功能 3）：设备选择 / 拆分模式 / tensor-split / 主 GPU ----
     devices = _selected_devices(s)
@@ -242,29 +284,85 @@ def build_args(model_path, mmproj_path, s, llama_dir, launcher_exe=None):
     if ssl_key and ssl_cert:
         args += ["--ssl-key-file", ssl_key, "--ssl-cert-file", ssl_cert]
 
-    if s.get("mlock") or s.get("no_mmap"):
+    # 模型加载模式（v0.7.5：界面改为「加载模式」下拉，含 auto/none/mmap/mlock/mmap+mlock/dio）；
+    # 旧配置只带 mlock/no_mmap 两个布尔键 → 走原有自动翻译（见 load_mode_args）。
+    lm = str(s.get("load_mode") or "").strip().lower()
+    if lm:
+        args += load_mode_cli(lm, exe)
+    elif s.get("mlock") or s.get("no_mmap"):
         # 内存加载模式：llama.cpp 0.4.1（2026-09）删掉了 --mlock / --mmap / --no-mmap
         # / --direct-io，合并成 -lm/--load-mode。照旧写会直接 `error: invalid argument`
         # 启动失败，所以必须按本机版本翻译（本机 llama-server --help 是唯一依据）。
-        args += load_mode_args(bool(s.get("mlock")), bool(s.get("no_mmap")), args[0])
+        args += load_mode_args(bool(s.get("mlock")), bool(s.get("no_mmap")), exe)
 
     args += ["--timeout", str(int(s.get("timeout", 3600) or 3600))]
     args += ["-a", model_alias(model_path)]
     # Prometheus 指标（/metrics）：悬浮窗实时 tok/s 依赖 tokens_predicted_total 计数器差分
     args += ["--metrics"]
 
+    # ---- v0.7.5：对齐 llama.cpp v1.2.0 / master 的新增服务端参数 ----
+    if s.get("no_chat_input_special") and _engine_has(exe, "--no-chat-input-special", strict=True):
+        args.append("--no-chat-input-special")
+    if s.get("no_webui") and _engine_has(exe, "--no-webui"):
+        args.append("--no-webui")
+    if s.get("tools_enabled") and _engine_has(exe, "--tools", strict=True):
+        args += ["--tools", "all"]
+    try:
+        n_ctxcp = int(s.get("ctx_checkpoints", 0) or 0)
+    except (TypeError, ValueError):
+        n_ctxcp = 0
+    if n_ctxcp > 0 and _engine_has(exe, "--ctx-checkpoints"):
+        args += ["--ctx-checkpoints", str(n_ctxcp)]
+    try:
+        n_reuse = int(s.get("cache_reuse", 0) or 0)
+    except (TypeError, ValueError):
+        n_reuse = 0
+    if n_reuse > 0 and _engine_has(exe, "--cache-reuse"):
+        args += ["--cache-reuse", str(n_reuse)]
+    kvu = str(s.get("kv_unified") or "").strip().lower()
+    if kvu == "on":
+        if _engine_has(exe, "--kv-unified"):
+            args.append("--kv-unified")
+    elif kvu == "off":
+        if _engine_has(exe, "--no-kv-unified"):
+            args.append("--no-kv-unified")
+    try:
+        sps = float(s.get("slot_prompt_similarity", -1))
+    except (TypeError, ValueError):
+        sps = -1.0
+    if 0.0 <= sps <= 1.0 and _engine_has(exe, "--slot-prompt-similarity"):
+        args += ["--slot-prompt-similarity", f"{sps:.2f}"]
+    try:
+        n_ffn = int(s.get("n_cpu_ffn", 0) or 0)
+    except (TypeError, ValueError):
+        n_ffn = 0
+    if n_ffn > 0 and _engine_has(exe, "--n-cpu-ffn", strict=True):
+        args += ["--n-cpu-ffn", str(n_ffn)]
+    ot = str(s.get("override_tensor") or "").strip()
+    if ot and _engine_has(exe, "--override-tensor"):
+        args += ["--override-tensor", ot]
+
     # ---- 对话模板（功能 8）：Jinja 模板 / 思考开关 / 思考强度 / 推理预算 ----
-    if s.get("jinja"):
+    # Jinja：llama.cpp 的 use_jinja 默认 true（common.h），所以不勾选时真正要发 --no-jinja，
+    # 否则「取消启用」在服务端毫无效果（v0.7.5 修）。
+    if s.get("jinja", True):
         args += ["--jinja"]
+    elif _engine_has(exe, "--no-jinja"):
+        args += ["--no-jinja"]
     rmode = str(s.get("reasoning_mode") or "").strip().lower()
-    if rmode in ("on", "off", "auto") and s.get("jinja"):
+    if rmode in ("on", "off", "auto") and s.get("jinja", True):
         args += ["--reasoning", rmode]
     effort = str(s.get("reasoning_effort") or "").strip()
-    # 思考强度是对话模板参数，必须配合 --jinja 才有效
-    if effort and s.get("jinja"):
-        kwargs = json.dumps({"reasoning_effort": effort}, ensure_ascii=False,
-                            separators=(",", ":"))
-        args += ["--chat-template-kwargs", kwargs]
+    # 思考强度是对话模板参数，必须配合 --jinja 才有效；v0.7.5 起新引擎优先用原生
+    # --reasoning-effort（v1.2.0 支持 values: default/minimal/low/medium/high/xhigh/max），
+    # 旧引擎回退 --chat-template-kwargs {"reasoning_effort": ...}。
+    if effort and s.get("jinja", True):
+        if _engine_has(exe, "--reasoning-effort", strict=True):
+            args += ["--reasoning-effort", effort]
+        else:
+            kwargs = json.dumps({"reasoning_effort": effort}, ensure_ascii=False,
+                                separators=(",", ":"))
+            args += ["--chat-template-kwargs", kwargs]
     try:
         rbudget = int(s.get("reasoning_budget", -1) or -1)
     except (TypeError, ValueError):
@@ -328,6 +426,45 @@ def load_mode_args(mlock, no_mmap, exe):
     if no_mmap:
         out.append("--no-mmap")
     return out
+
+
+def load_mode_cli(mode, exe):
+    """v0.7.5：把界面的「加载模式」下拉取值翻成 llama-server 参数。
+
+    mode 取值见 LOAD_MODES（auto / none / mmap / mlock / mmap+mlock / dio），
+    空串 = 不下发（引擎默认 auto）。
+
+    新版引擎（`--help` 里认 --load-mode / -lm）：直接 `-lm <mode>`；
+    旧版引擎（不认识 --load-mode）：翻译回旧写法——
+      auto / mmap → 不传（旧版默认 mmap）
+      none        → --no-mmap
+      mmap+mlock  → --mlock
+      mlock       → --mlock --no-mmap（锁定且不 mmap）
+      dio         → --direct-io
+    同理，engine 取不到时按旧写法处理（与 load_mode_args 的兜底口径一致）。
+    """
+    mode = str(mode or "").strip().lower()
+    if mode not in LOAD_MODES:
+        return []
+    try:
+        from .launch_advisor import engine_flags
+        engine = engine_flags(exe)
+    except Exception:
+        engine = None
+    new = bool(engine) and ("--load-mode" in engine or "-lm" in engine)
+    if new:
+        return ["-lm", mode]
+    if mode in ("auto", "mmap"):
+        return []
+    if mode == "none":
+        return ["--no-mmap"]
+    if mode == "mmap+mlock":
+        return ["--mlock"]
+    if mode == "mlock":
+        return ["--mlock", "--no-mmap"]
+    if mode == "dio":
+        return ["--direct-io"]
+    return []
 
 
 def quote_arg(a):

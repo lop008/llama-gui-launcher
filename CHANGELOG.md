@@ -2,17 +2,64 @@
 
 All notable changes to LLama 启动器 / LLama Launcher.
 
-## [0.7.1] - 2026-12-09 (pending release; local commit only)
+## [0.7.5] - 2026-12-29
+
+Merges the unpublished v0.7.1 iteration (download-page and updater preference persistence).
+This release aligns the launcher with llama.cpp v1.2.0 / latest nightly: fixes default-on
+options whose unchecked state had no effect, exposes the newly added engine parameters in
+the UI / config / BAT import / command explainer / 8-language tables, and closes updater,
+monitor and BAT-validator gaps.
+
+### New Features
+
+- **Load-mode dropdown (`-lm` / `--load-mode`)** — the legacy "mlock" and "disable mmap"
+  checkboxes are replaced by a single dropdown with default / auto / none / mmap / mlock /
+  mmap+mlock / dio. Newer engines receive `-lm <mode>`; older engines get the legacy
+  `--mlock` / `--no-mmap` / `--direct-io` translation. Existing configs are migrated from
+  the old boolean pair (keys `load_mode`, legacy `mlock` / `no_mmap` still written).
+- **New llama.cpp parameters exposed** — `--reasoning-effort` (native on newer engines,
+  fallback to `--chat-template-kwargs` on older), `--no-chat-input-special`,
+  `--no-webui`, `--tools all` (with an explicit safety tooltip), `--ctx-checkpoints`,
+  `--cache-reuse`, `--kv-unified` / `--no-kv-unified`, `--slot-prompt-similarity`,
+  `--mmproj-offload` / `--no-mmproj-offload`, `--n-cpu-ffn`, `--override-tensor` (`-ot`),
+  `--moe-cache-fit`, `--moe-cache-host-mib`. All are wired into `config.json`, config UI
+  gather/apply, BAT import back-fill, command explainer, BAT validator and all locale tables.
+- **KV cache `f8_e4m3` type** — available in the K/V type dropdowns and in the VRAM
+  estimator; byte table now also covers `q5_0` / `q5_1` and corrects `q4_1`.
+- **MoE cache auto-fit & host cache** — generation-parameters group gains "Auto-fit MoE
+  cache" and "Host cache (MiB)" controls (dense models greyed out); strict engine gating.
+- **Updater nightly pointer** — stable releases that only ship `nightly-tag.txt` now show
+  "points to nightly bXXXX" with a button to open that nightly release instead of a dead
+  placeholder.
+- **Updater CUDA runtime packages** — `cudart-llama-bin-win-cuda-*.zip` assets are listed
+  as "Runtime (optional)" and can be downloaded and installed into the same directory.
+- **Persist search & install-scope preferences (merged from v0.7.1)** — download-page match
+  mode, page size and repository sort, plus the updater's "install all files in zip" scope,
+  persist to `config.json` (`hf_match` / `hf_page_size` / `hf_sort` / `upd_install_all`).
 
 ### Improvements
 
-- **Persist search & install-scope preferences** — the download page's match mode
-  (AND/OR), page size and repository sort order, plus the updater's "install all files
-  in the zip" scope, are written to `config.json` on change and restored on startup
-  (keys `hf_match` / `hf_page_size` / `hf_sort` / `upd_install_all`). Sorting via the
-  repo-table header syncs and saves too. Search keywords and the two "select all"
-  checkboxes stay transient by design: they are per-session input / selection state,
-  and persisting them would cause accidental actions on the next launch.
+- **Jinja default changed to on** — matches llama.cpp `use_jinja = true`; unchecking now
+  emits `--no-jinja` so the option has a real effect.
+- **Continuous batching** — unchecking now emits `--no-cont-batching` (when the engine
+  supports it) instead of silently keeping the engine default.
+- **Dense-model guard** — MoE cache arguments are no longer emitted for dense models.
+- **Memory advisor** — `--mlock` memory warning also triggers for `-lm mlock` /
+  `mmap+mlock` selections.
+- **Locale tables** — 106 new / previously missing keys added to each of the seven tables
+  (1343 entries each); placeholder-format consistency verified.
+
+### Fixes
+
+- **BAT validator `-rea` mapping** — `-rea` / `--reasoning` now maps to reasoning mode
+  (`on/off/auto`), while `--reasoning-format` stays a separate key; new flags whitelisted.
+- **`/slots` real-time speed** — `n_decoded` is now read from `next_token` entries (list or
+  dict) where newer llama.cpp puts it, with top-level fallback for older builds.
+- **BAT import back-fill** — removed references to the deleted `check_mlock` / `check_mmap`
+  widgets; legacy `--mlock` / `--no-mmap` / `--direct-io` / `-lm` map into the new dropdown.
+- **Draft-state safety** — `--override-tensor`, `--tools`, `--n-cpu-ffn` and nightly-only
+  MoE flags use strict engine capability gating so old engines never fail with
+  `invalid argument`.
 
 ## [0.7.0] - 2026-12-09
 

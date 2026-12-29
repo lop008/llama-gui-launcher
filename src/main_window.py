@@ -598,6 +598,8 @@ class MainWindow(MenuAboutMixin, ConfigIOMixin, AppPrefsMixin, TrayPillMixin, Ag
         self.chat_detected.connect(self._on_chat_detected)
         self.check_jinja.toggled.connect(self._update_chat_controls)
         self.combo_moe.currentIndexChanged.connect(self._on_moe_changed)
+        # v0.7.5：MoE 缓存自动适配开关联动 host 缓存输入框可用状态
+        self.check_moe_cache_fit.toggled.connect(self._on_moe_changed)
         # MoE 卸载预设（v0.6.5）：选档位就按本机资源算 N / 缓存；手动改任何一项退回「不套用」
         self.combo_moe_preset.currentIndexChanged.connect(self.on_moe_preset_changed)
         self.combo_moe.currentIndexChanged.connect(self.on_moe_manual)

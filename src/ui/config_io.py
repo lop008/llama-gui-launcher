@@ -18,17 +18,22 @@ class ConfigIOMixin:
         return [
             self.combo_ngl, self.spin_ctx, self.spin_np, self.spin_threads,
             self.spin_batch, self.spin_ub, self.spin_slots, self.combo_fa,
-            self.combo_kvc_k, self.combo_kvc_v,
+            self.combo_kvc_k, self.combo_kvc_v, self.combo_load_mode,
             self.check_cont, self.spin_temp, self.spin_topp, self.spin_topk,
-            self.spin_rp, self.edit_apikey, self.check_mlock, self.check_mmap,
+            self.spin_rp, self.edit_apikey,
             self.check_browser, self.spin_timeout, self.edit_host, self.spin_port,
             self.check_lan, self.check_ssl, self.check_launcher_update,
             self.combo_split_mode, self.edit_tensor_split, self.spin_main_gpu,
             self.combo_moe, self.combo_moe_preset,
             self.spin_moe_layers, self.spin_moe_cache,
+            self.check_moe_cache_fit, self.spin_moe_cache_host,
             self.combo_spec, self.combo_draft, self.spin_spec_n,
             self.check_jinja, self.combo_thinking, self.combo_reasoning,
             self.spin_reasoning_budget,
+            self.check_tools, self.check_no_webui, self.check_no_chat_special,
+            self.check_mmproj_gpu, self.spin_ctxcp, self.spin_cache_reuse,
+            self.spin_sps, self.combo_kv_unified, self.spin_n_cpu_ffn,
+            self.edit_override_tensor,
             self.edit_chat_tpl, self.edit_extra_args,
         ]
 
@@ -37,6 +42,8 @@ class ConfigIOMixin:
 
         `_moe_dense` 由 `ui/moe_flow.py` 后台扫描专家权重后写回（None = 还没判出来，
         先按可用处理，不因为探测慢就把控件锁死）。
+        v0.7.5：新增 --moe-cache-fit / --moe-cache-host-mib 同样只在 MoE 模型可用；
+        host 缓存层只在已选缓存模式或勾了自动适配时可填。
         """
         if not hasattr(self, "combo_moe"):
             return
@@ -46,11 +53,20 @@ class ConfigIOMixin:
         self.combo_moe_preset.setEnabled(not dense)
         self.spin_moe_layers.setEnabled((not dense) and mode == "n")
         self.spin_moe_cache.setEnabled((not dense) and mode != "off")
+        fit = bool(self.check_moe_cache_fit.isChecked()) if hasattr(self, "check_moe_cache_fit") else False
+        if hasattr(self, "check_moe_cache_fit"):
+            self.check_moe_cache_fit.setEnabled(not dense)
+        if hasattr(self, "spin_moe_cache_host"):
+            self.spin_moe_cache_host.setEnabled((not dense) and (mode != "off" or fit))
 
     def _gather_server_cfg(self):
         ssl_on = self.check_ssl.isChecked()
         ssl_key, ssl_cert = self._ssl_paths() if ssl_on else ("", "")
         spec_mode, spec_cli, spec_draft, spec_draft_n = self._spec_resolve()
+        # v0.7.5：加载模式下拉为准，同时写回旧的 mlock/no_mmap 派生值（老配置/老导入器兼容）
+        lm = str(self.combo_load_mode.currentData() or "")
+        mlock_legacy = lm in ("mlock", "mmap+mlock")
+        no_mmap_legacy = lm in ("mlock", "none")
         return {
             "host": self.edit_host.text().strip() or "127.0.0.1",
             "port": self.spin_port.value(),
@@ -74,6 +90,8 @@ class ConfigIOMixin:
             "moe_layers": self.spin_moe_layers.value(),
             "moe_cache_mib": self.spin_moe_cache.value(),
             "moe_preset": str(self.combo_moe_preset.currentData() or ""),
+            "moe_cache_fit": self.check_moe_cache_fit.isChecked(),
+            "moe_cache_host_mib": self.spin_moe_cache_host.value(),
             # 多显卡（功能 3）
             "devices": [c.property("dev_name") for c in getattr(self, "gpu_checks", [])
                         if c.isChecked() and c.property("dev_name")],
@@ -97,6 +115,17 @@ class ConfigIOMixin:
                                     and (getattr(self, "_chat_caps", {}) or {}).get("effort"))
                                 else "",
             "reasoning_budget": self.spin_reasoning_budget.value(),
+            # v0.7.5 新增参数
+            "no_chat_input_special": self.check_no_chat_special.isChecked(),
+            "no_webui": self.check_no_webui.isChecked(),
+            "tools_enabled": self.check_tools.isChecked(),
+            "mmproj_offload": self.check_mmproj_gpu.isChecked(),
+            "ctx_checkpoints": self.spin_ctxcp.value(),
+            "cache_reuse": self.spin_cache_reuse.value(),
+            "kv_unified": str(self.combo_kv_unified.currentData() or ""),
+            "slot_prompt_similarity": round(float(self.spin_sps.value()), 4),
+            "n_cpu_ffn": self.spin_n_cpu_ffn.value(),
+            "override_tensor": self.edit_override_tensor.text().strip(),
             # 自定义对话模板 / 附加参数（v0.7.0）：多行文本框，空 = 不下发
             "chat_template": self.edit_chat_tpl.toPlainText().strip(),
             "extra_args": self.edit_extra_args.toPlainText().strip(),
@@ -106,8 +135,9 @@ class ConfigIOMixin:
             "top_k": self.spin_topk.value(),
             "repeat_penalty": self.spin_rp.value(),
             "api_key": self.edit_apikey.text(),
-            "mlock": self.check_mlock.isChecked(),
-            "no_mmap": self.check_mmap.isChecked(),
+            "load_mode": lm,
+            "mlock": mlock_legacy,
+            "no_mmap": no_mmap_legacy,
             "timeout": self.spin_timeout.value(),
             "auto_open_browser": self.check_browser.isChecked(),
         }
@@ -149,8 +179,14 @@ class ConfigIOMixin:
         self.spin_topk.setValue(int(s.get("top_k", 40)))
         self.spin_rp.setValue(float(s.get("repeat_penalty", 1.0)))
         self.edit_apikey.setText(s.get("api_key", ""))
-        self.check_mlock.setChecked(bool(s.get("mlock", False)))
-        self.check_mmap.setChecked(bool(s.get("no_mmap", False)))
+        # v0.7.5：加载模式下拉；旧配置没有 load_mode 时从 mlock/no_mmap 推导
+        _lm = str(s.get("load_mode") or "")
+        if not _lm:
+            _ml, _nm = bool(s.get("mlock", False)), bool(s.get("no_mmap", False))
+            if _ml or _nm:
+                _lm = "mlock" if (_ml and _nm) else ("mmap+mlock" if _ml else "none")
+        _lmi = self.combo_load_mode.findData(_lm)
+        self.combo_load_mode.setCurrentIndex(_lmi if _lmi >= 0 else 0)
         self.check_browser.setChecked(bool(s.get("auto_open_browser", True)))
         self.spin_timeout.setValue(int(s.get("timeout", 3600)))
         self.edit_chat_tpl.setPlainText(str(s.get("chat_template") or ""))
@@ -171,8 +207,10 @@ class ConfigIOMixin:
         try:
             self.spin_moe_layers.setValue(int(s.get("moe_layers", 0) or 0))
             self.spin_moe_cache.setValue(int(s.get("moe_cache_mib", 0) or 0))
+            self.spin_moe_cache_host.setValue(int(s.get("moe_cache_host_mib", 0) or 0))
         except (TypeError, ValueError):
             pass
+        self.check_moe_cache_fit.setChecked(bool(s.get("moe_cache_fit", False)))
         pi = self.combo_moe_preset.findData(str(s.get("moe_preset") or ""))
         self.combo_moe_preset.setCurrentIndex(pi if pi >= 0 else 0)
         self._on_moe_changed()
@@ -192,7 +230,8 @@ class ConfigIOMixin:
             self.combo_draft.setCurrentIndex(di if di >= 0 else 0)
 
         # 对话模板（功能 8）
-        self.check_jinja.setChecked(bool(s.get("jinja", False)))
+        # v0.7.5：llama.cpp 默认启用 Jinja（use_jinja=true），这里默认也改 True
+        self.check_jinja.setChecked(bool(s.get("jinja", True)))
         _rmode = str(s.get("reasoning_mode") or "auto")
         _ri = self.combo_thinking.findData(_rmode)
         self.combo_thinking.setCurrentIndex(_ri if _ri >= 0 else 0)
@@ -203,6 +242,29 @@ class ConfigIOMixin:
             self.spin_reasoning_budget.setValue(int(s.get("reasoning_budget", -1)))
         except (TypeError, ValueError):
             self.spin_reasoning_budget.setValue(-1)
+
+        # v0.7.5 新增参数回填
+        self.check_no_chat_special.setChecked(bool(s.get("no_chat_input_special", False)))
+        self.check_no_webui.setChecked(bool(s.get("no_webui", False)))
+        self.check_tools.setChecked(bool(s.get("tools_enabled", False)))
+        self.check_mmproj_gpu.setChecked(bool(s.get("mmproj_offload", True)))
+        for _spin, _key, _default in (
+            (self.spin_ctxcp, "ctx_checkpoints", 0),
+            (self.spin_cache_reuse, "cache_reuse", 0),
+            (self.spin_n_cpu_ffn, "n_cpu_ffn", 0),
+        ):
+            try:
+                _spin.setValue(int(s.get(_key, _default) or 0))
+            except (TypeError, ValueError):
+                _spin.setValue(_default)
+        try:
+            _sps = float(s.get("slot_prompt_similarity", -1.0))
+        except (TypeError, ValueError):
+            _sps = -1.0
+        self.spin_sps.setValue(_sps)
+        _kvi = self.combo_kv_unified.findData(str(s.get("kv_unified") or ""))
+        self.combo_kv_unified.setCurrentIndex(_kvi if _kvi >= 0 else 0)
+        self.edit_override_tensor.setText(str(s.get("override_tensor") or ""))
 
         # 启动时行为：残留进程检测 / 端口占用建议
         self.check_residual.setChecked(bool(d.get("check_residual", True)))

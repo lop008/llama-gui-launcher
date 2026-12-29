@@ -303,6 +303,58 @@ def is_platform_asset(name):
     return bool(_ASSET_RE.match(n)) and not n.startswith("cudart-")
 
 
+#: 官方 stable Release（如 v1.2.0）不附二进制，只放一个指针文件，内容是 nightly 构建号（实测 "b13368\n"）
+NIGHTLY_POINTER_NAME = "nightly-tag.txt"
+
+
+def is_runtime_asset(name):
+    """是否为 CUDA 运行库包（cudart-llama-bin-win-cuda-*.zip）：可选安装，非 llama-server 本体。"""
+    return bool(re.match(r"^cudart-.*win.*\.zip$", str(name), re.IGNORECASE))
+
+
+def runtime_assets(release, arch=None):
+    """从 Release 中挑出 Windows 的 cudart 运行库包（按本机架构优先、体积大在前）。"""
+    want = arch or host_arch()
+    out = [a for a in release.get("assets", [])
+           if is_runtime_asset(a.get("name", "")) and asset_arch(a.get("name", "")) in (want, "x64", "arm64")]
+    out.sort(key=lambda a: (0 if asset_arch(a["name"]) == want else 1, -a.get("size", 0)))
+    return out
+
+
+def nightly_pointer_asset(release):
+    """返回 Release 里 nightly-tag.txt 资产的 {name,size,url}；没有返回 None。"""
+    for a in release.get("assets", []) or []:
+        if str(a.get("name", "")).strip().lower() == NIGHTLY_POINTER_NAME:
+            return a
+    return None
+
+
+def fetch_nightly_tag(release, timeout=15):
+    """v0.7.5：解析 stable Release 的 nightly-tag.txt 指针，返回 nightly 构建 tag（如 "b13368"）。
+
+    官方从 v1.1.0 起 stable Release 不再附预编译包，只放 nightly-tag.txt 指向对应的
+    nightly 构建；失败（无指针/网络错误/内容异常）返回 ""，由界面回退到普通占位行。
+    """
+    a = nightly_pointer_asset(release)
+    url = (a or {}).get("url") or ""
+    if not url:
+        return ""
+    try:
+        r = requests.get(url, headers={"Accept": "*/*", "User-Agent": "llama-gui-launcher"},
+                         timeout=timeout)
+        if not (200 <= r.status_code < 300):
+            return ""
+        text = (r.text or "").strip()
+    except requests.exceptions.RequestException:
+        return ""
+    if not text:
+        return ""
+    m = re.search(r"\bb?(\d{3,7})\b", text)
+    if m:
+        return "b" + m.group(1)
+    return text.splitlines()[0].strip()
+
+
 def asset_platform(name):
     """包名里的平台段："win" / "ubuntu" / "linux" / "macos" / "android"，认不出返回 "other"。"""
     m = _ASSET_RE.match(str(name).lower())

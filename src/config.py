@@ -36,6 +36,10 @@ DEFAULTS = {
         # 卸载预设档位（v0.6.5）："" = 手动设置；否则是 moe_advisor.PRESETS 的 key，
         # 换模型后按这一档重算 N / 缓存
         "moe_preset": "",
+        # v0.7.5：MoE 缓存自动适配（--moe-cache-fit，v1.2.0 之后 nightly 新增）
+        # 与 host RAM 缓存层（--moe-cache-host-mib）
+        "moe_cache_fit": False,
+        "moe_cache_host_mib": 0,
         "ctx": 32768,
         "n_predict": 8192,
         "threads": -1,
@@ -46,9 +50,13 @@ DEFAULTS = {
         "ubatch": 512,
         "flash_attn": "on",
         "cont_batching": True,
-        # KV 缓存 K / V 独立类型（-ctk / -ctv）
+        # KV 缓存 K / V 独立类型（-ctk / -ctv）；f8_e4m3 自 v0.7.5 起可选
         "kv_cache_k": "f16",
         "kv_cache_v": "f16",
+        # 模型加载模式（v0.7.5）："" = 不传（引擎默认 auto）；否则取值见 cmd_builder.LOAD_MODES
+        # （auto / none / mmap / mlock / mmap+mlock / dio）。
+        # 旧配置只有 mlock/no_mmap 两个布尔键时由 _migrate 自动折算成 load_mode。
+        "load_mode": "",
         # 多显卡：选中设备列表、拆分模式、tensor-split 权重、主 GPU 索引
         "devices": [],
         "split_mode": "layer",
@@ -63,11 +71,23 @@ DEFAULTS = {
         # 一次草稿多少 token（--spec-draft-n-max）；0 = 用引擎默认(3)，不下发该参数
         "spec_draft_n": 0,
         # 对话模板：Jinja 模板开关 / 模板参数(reasoning_effort) / 推理预算
-        "jinja": False,
+        # v0.7.5：llama.cpp 的 use_jinja 默认 true，默认值改 True；取消勾选会下发 --no-jinja
+        "jinja": True,
         # on/off/auto = 下发给 llama-server 的 --reasoning；只对支持思考的模板有效
         "reasoning_mode": "auto",
         "reasoning_effort": "",
         "reasoning_budget": -1,
+        # v0.7.5 对齐 llama.cpp v1.2.0 / master 的新增参数
+        "no_chat_input_special": False,   # --no-chat-input-special（v1.2.0+）
+        "no_webui": False,                # --no-webui
+        "tools_enabled": False,           # --tools all（实验性，安全提示见界面 tooltip）
+        "mmproj_offload": True,           # 取消勾选 → --no-mmproj-offload
+        "ctx_checkpoints": 0,             # --ctx-checkpoints N（0 = 不设置）
+        "cache_reuse": 0,                 # --cache-reuse N（0 = 不设置）
+        "kv_unified": "",                 # "" / "on" → --kv-unified / "off" → --no-kv-unified
+        "slot_prompt_similarity": -1.0,   # --slot-prompt-similarity（-1 = 不设置）
+        "n_cpu_ffn": 0,                   # --n-cpu-ffn N（0 = 不设置；稠密模型）
+        "override_tensor": "",            # --override-tensor pattern=type,...
         # 自定义对话模板（v0.7.0）：非空 = 原样以 --chat-template 下发（模型没带模板/模板坏了救急）
         "chat_template": "",
         # 自定义附加参数（v0.7.0 兜底）：原样追加到启动命令末尾，覆盖界面未收录的参数
@@ -100,7 +120,7 @@ DEFAULTS = {
     "tab_order": [],
     # 选择模型时自动联网查询 HuggingFace 补充信息
     "hf_query_enabled": False,
-    # 检索偏好（v0.7.1）：下载页匹配方式 / 每页数量 / 排序；搜索关键词保持瞬态
+    # 检索偏好（v0.7.5）：下载页匹配方式 / 每页数量 / 排序；搜索关键词保持瞬态
     "hf_match": 0,
     "hf_page_size": 50,
     "hf_sort": 0,
@@ -140,8 +160,17 @@ def _migrate(data):
                 s[key] = legacy
     if isinstance(s, dict) and "mtp" in s:
         legacy_mtp = bool(s.pop("mtp"))
-        if not str(s.get("spec_mode") or "").strip():
+        # _merge(DEFAULTS, loaded) 会先把 spec_mode 填成默认值 "off"；旧配置的
+        # mtp 勾选只应覆盖「未设置或仍是默认 off」的情况，用户显式选过的其它方式保留。
+        cur_mode = str(s.get("spec_mode") or "").strip()
+        if not cur_mode or (legacy_mtp and cur_mode == "off"):
             s["spec_mode"] = "mtp" if legacy_mtp else "off"
+    # v0.7.5：旧版 mlock/no_mmap 两个勾选框 → 新的 load_mode 下拉取值
+    # （旧映射：只勾 mlock → -lm mmap+mlock；只勾 no_mmap → -lm none；都勾 → -lm mlock）
+    if isinstance(s, dict) and not str(s.get("load_mode") or "").strip():
+        _ml, _nm = bool(s.get("mlock")), bool(s.get("no_mmap"))
+        if _ml or _nm:
+            s["load_mode"] = "mlock" if (_ml and _nm) else ("mmap+mlock" if _ml else "none")
     return data
 
 

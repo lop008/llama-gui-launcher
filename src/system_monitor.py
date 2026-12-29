@@ -577,6 +577,39 @@ class SystemMonitor(QObject):
         except Exception:
             return None
 
+    @staticmethod
+    def _slot_decoded_count(s):
+        """读取单个 slot 的已解码 token 计数 → (是否有值, 数值)。
+
+        v0.7.5 修：新版 llama.cpp（本机 b13077 与 v1.2.0 实测）的 /slots 把 n_decoded
+        放在 next_token 数组里（next_token: [{..., "n_decoded": N}]），顶层只有
+        id/n_ctx/speculative/is_processing 等字段，旧代码只读顶层导致一直是 dead code。
+        这里优先读 next_token（数组或字典），读不到再回退顶层，新旧引擎都兼容。
+        """
+        if not isinstance(s, dict):
+            return False, 0
+        top = s.get("n_decoded")
+        if top is not None:
+            try:
+                return True, int(top or 0)
+            except (TypeError, ValueError):
+                pass
+        nt = s.get("next_token")
+        if isinstance(nt, dict):
+            nt = [nt]
+        if isinstance(nt, (list, tuple)):
+            found, total = False, 0
+            for item in nt:
+                if isinstance(item, dict) and item.get("n_decoded") is not None:
+                    try:
+                        total += int(item.get("n_decoded") or 0)
+                        found = True
+                    except (TypeError, ValueError):
+                        pass
+            if found:
+                return True, total
+        return False, 0
+
     def _slots_speed_update(self, slots, now):
         """按 /slots 的 n_decoded 计数增量算实时速度。
 
@@ -587,12 +620,10 @@ class SystemMonitor(QObject):
         - 无增量连续 2 次 → 归零并重置基准（避免空闲期摊进恢复后的速率窗口）。"""
         dec, has_dec = 0, False
         for s in slots:
-            if isinstance(s, dict) and "n_decoded" in s:
+            ok, val = self._slot_decoded_count(s)
+            if ok:
                 has_dec = True
-                try:
-                    dec += int(s.get("n_decoded") or 0)
-                except (TypeError, ValueError):
-                    pass
+                dec += val
         if not has_dec:
             self._slots_has_dec = False
             return

@@ -260,7 +260,7 @@ class HFDownloadTab(QWidget):
         self.table_repo.currentItemChanged.connect(self._on_repo_selected)
         btn_browse.clicked.connect(self._browse_dir)
         self.edit_save_dir.textEdited.connect(self._on_save_dir_edited)
-        # v0.7.1：检索偏好落盘（匹配方式 / 每页数量 / 排序）；搜索关键词保持瞬态
+        # v0.7.5：检索偏好落盘（匹配方式 / 每页数量 / 排序）；搜索关键词保持瞬态
         self.combo_page.currentIndexChanged.connect(
             lambda _=0: self._save_search_prefs())
         self.combo_match.currentIndexChanged.connect(
@@ -431,10 +431,10 @@ class HFDownloadTab(QWidget):
         self.combo_sort.blockSignals(True)
         self.combo_sort.setCurrentIndex(idx)
         self.combo_sort.blockSignals(False)
-        self._save_search_prefs()   # 表头点排序也同步落盘（v0.7.1）
+        self._save_search_prefs()   # 表头点排序也同步落盘（v0.7.5）
 
     def _save_search_prefs(self):
-        """v0.7.1：检索偏好落盘（匹配方式 / 每页数量 / 排序）。
+        """v0.7.5：检索偏好落盘（匹配方式 / 每页数量 / 排序）。
 
         搜索关键词（组织/名称/关键词）与「全选」勾选保持瞬态：前者是临时输入、
         后者是当次选择状态，落盘反而会在下次启动时误操作。

@@ -53,9 +53,10 @@ _NUM_FLAGS = ("-c", "--ctx-size", "-ngl", "--n-gpu-layers", "--gpu-layers",
               "-b", "--batch-size", "-ub", "--ubatch-size", "-t", "--threads",
               "--port", "-np", "--parallel", "-n", "--predict", "--n-predict",
               "--timeout", "-ctk", "-ctv")
-#: KV 缓存每元素字节数（q8_0 / q4_0 是含 super-block 缩放开销的近似值，文案里如实说明）
-_KV_BYTES = {"f16": 2.0, "bf16": 2.0, "q8_0": 1.06, "q4_0": 0.56, "q4_1": 0.56,
-             "iq4_nl": 0.55, "f32": 4.0}
+#: KV 缓存每元素字节数（按 ggml 块大小折算：q8_0 34/32≈1.0625、q4_0/q4_1/iq4_nl 约 0.56~0.63、
+#: q5_0 26/32≈0.8125、q5_1 28/32=0.875、f8_e4m3 1.0；f16/bf16 2.0、f32 4.0）
+_KV_BYTES = {"f16": 2.0, "bf16": 2.0, "f8_e4m3": 1.0, "q8_0": 1.06, "q4_0": 0.56,
+             "q4_1": 0.60, "iq4_nl": 0.55, "q5_0": 0.8125, "q5_1": 0.875, "f32": 4.0}
 #: 计算缓存（激活值、CUDA 上下文等）相对权重体积的经验占比（仅在拿不到 KV 头数时兜底）
 _COMPUTE_BUFFER_RATIO = 0.12
 #: 非 FA 路径物化两份：KQ 分数 + softmax 结果，每元素 4 字节（fp32）
@@ -561,9 +562,10 @@ def assess(machine, model, params, nums, spec_on=False):
             detail += t('若启动时报显存分配失败（CUDA graph / buffer alloc），先降 -ub。')
         items.append((t('批处理峰值'), "warn" if attn >= 1.0 else "ok", detail))
 
-    # 3) 内存：--mlock 会强制把权重钉在物理内存里
+    # 3) 内存：mlock（含新版 -lm mlock / mmap+mlock）会强制把权重钉在物理内存里
     ram = float(machine.get("ram_avail_gb") or 0)
-    if "mlock" in params and ram and size_gib + kv > ram:
+    _locked = ("mlock" in params) or ("mlock" in str(params.get("load_mode") or "").lower())
+    if _locked and ram and size_gib + kv > ram:
         items.append((t('内存'), "warn",
                       t('勾了 --mlock 但可用内存只有 {0:.1f} GiB，装不下权重 {1:.1f} GiB + '
                         'KV {2:.1f} GiB；去掉 --mlock 或减小上下文').format(ram, size_gib, kv)))

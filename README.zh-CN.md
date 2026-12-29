@@ -9,34 +9,38 @@
 **[English / English](README.md)**
 
 基于 llama.cpp 的本地大模型图形化启动器。让「选模型 → 配参数 → 后台启动 → 实时监控 → 连接 Agent 工具」整条链路一键搞定，不再需要手敲命令行。
-> **最新版本：v0.7.0** —— 状态统计面板取代广告位（豆腐块 + 迷你曲线 + 五色状态点，广告 ⇄ 统计
-> 30 秒自动轮换），新增自定义对话模板与附加参数兜底框；MoE 专家卸载移入生成参数。
+
+> **最新版本：v0.7.5** —— 全面对齐 llama.cpp v1.2.0 / 最新 nightly：Jinja 与连续批处理取消勾选真正生效、
+> 加载模式六档下拉（含 DIO）、思考强度原生化与一批新参数进入界面 / 配置 / BAT 导入 / 八国语言、
+> KV 新增 `f8_e4m3`；更新器解析 nightly 指针并列出 cudart 运行库，监控与 BAT 校验修复；并入 v0.7.1 偏好落盘。
 > 见 [发布说明](RELEASE_NOTES.md) 与 [更新日志](CHANGELOG.md)。
 
-## 最新版本 v0.7.0 更新
+## 最新版本 v0.7.5 更新
 
-### 📊 状态统计面板（广告位改造）
+### 🧩 对齐 llama.cpp v1.2.0 / 最新 nightly
 
-- **横排豆腐块 + 迷你曲线**：速度 / GPU / 内存 / 温度四块，各带五色状态点（绿=有效 蓝=运行
-  橙=紧张 红=危机 紫=报错）。速度块是四行表：当前输出 / 本次输出总量 / 当前输入 / 本次输入总量
-  ——总量模型打开起算、停止清零；温度块双曲线（绿=CPU 蓝=GPU）共用同一刻度。
-- **广告 ⇄ 统计切换**：左缘小图标按钮；30 秒自动轮换，广告期间采样永不停止。
+- **Jinja / 连续批处理反向开关**：两者在 llama.cpp 默认开启；取消勾选现在会真正下发
+  `--no-jinja` / `--no-cont-batching`；Jinja 默认值改为开启。
+- **加载模式六档下拉（`-lm` / `--load-mode`）**：默认 / auto / none / mmap / mlock /
+  mmap+mlock / dio 取代旧 mlock / 禁用 mmap 两复选框；旧引擎自动翻译旧写法，旧配置自动迁移。
+- **新参数接入**：`--reasoning-effort` 新引擎原生化（旧引擎回退 `--chat-template-kwargs`）、
+  `--no-chat-input-special`、`--no-webui`、`--tools all`（附安全提示）、`--ctx-checkpoints`、
+  `--cache-reuse`、`--kv-unified/--no-kv-unified`、`--slot-prompt-similarity`、
+  `--no-mmproj-offload`、`--n-cpu-ffn`、`--override-tensor`、`--moe-cache-fit`、`--moe-cache-host-mib`。
+- **KV 新增 `f8_e4m3`**：进入 KV 类型下拉与显存估算（补齐 q5_0/q5_1、修正 q4_1）。
 
-### 🧩 自定义对话模板 + 附加参数兜底框
+### 🚚 更新器、监控与 BAT 校验
 
-- **自定义对话模板（`--chat-template`）**：多行文本框，模型没带模板或模板坏了时整段覆盖；导出
-  `.bat` 时模板写成 bat 同目录的随附 `<别名>_chat_template.jinja`（`--chat-template-file` 引用），
-  因为 cmd.exe 承载不了内联多行模板；导入这种 `.bat` 能还原回文本框。
-- **附加参数兜底框**：界面还没收录的 llama.cpp 参数都写这里，按 shell 规则拆分后原样追加到启动
-  命令末尾；引号不配对整段忽略，不传半截参数。
+- **nightly 指针**：只有 `nightly-tag.txt` 的稳定版 Release 显示「指向 nightly bXXXX」并给前往按钮。
+- **CUDA 运行库**：`cudart-llama-bin-win-cuda-*.zip` 列为「运行库（可选）」，可下载并可安装到同目录。
+- **`/slots` 速度修复**：从新版 `next_token[].n_decoded` 读取已解码计数；**BAT 校验**修正
+  `-rea` 映射并补全全部新参数白名单。
+- **并入 v0.7.1**：下载页检索偏好与更新页安装范围偏好持久化。
 
-### 🚚 MoE 卸载移入生成参数
+### 🌐 多语言
 
-- MoE 四控件与提示行移进「生成参数」，与它依赖的显存预算同区；微批（-ub）下移一行让位；
-  生成参数组改为可折叠盒（与其它分组同款折叠交互），默认展开。Qwen4-35B-A3B 全链实测
-  （架构 / 内嵌 MTP / 草稿配套 / 思考控件），全部下发参数与 llama.cpp build 12977 比对零冲突。
-- 温度块第二行一行写「GPU: x°, CPU: y°」（不再重复一个大数字）；双曲线（绿=CPU 蓝=GPU）
-  共用同一刻度。
+- 七张语言表（繁中 / 英 / 日 / 韩 / 俄 / 西 / 法）各新增 / 补齐 106 条 key（各 1343 条），
+  扫描 1336 个 `t()` key 缺失 0。
 
 ## 一、这个项目解决什么问题？
 
@@ -131,8 +135,8 @@ python main.py
 
 | 文件 | 说明 |
 |------|------|
-| `LLama-Launcher-v0.7.0-win-x64.zip` | **单文件版**（x64，约 47 MB），解压后双击 `LLama-Launcher.exe`。首次启动较慢（需解压到临时目录，约几秒）；个别杀毒软件可能误报，加入白名单即可。 |
-| `LLama-Launcher-v0.7.0-win-x64-portable.zip` | **便携版**（x64），解压后运行 `LLama-Launcher.exe`，启动更快、无需自解压。 |
+| `LLama-Launcher-v0.7.5-win-x64.zip` | **单文件版**（x64，约 47 MB），解压后双击 `LLama-Launcher.exe`。首次启动较慢（需解压到临时目录，约几秒）；个别杀毒软件可能误报，加入白名单即可。 |
+| `LLama-Launcher-v0.7.5-win-x64-portable.zip` | **便携版**（x64），解压后运行 `LLama-Launcher.exe`，启动更快、无需自解压。 |
 
 > 自 v0.7.0 起默认只发 x64 两个包；ARM64 包与 `Arm64.bat` 按需另发（本版未发）。
 

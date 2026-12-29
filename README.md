@@ -9,38 +9,39 @@
 A GUI launcher for llama.cpp local large language models. It turns the whole workflow — **pick a model → configure parameters → start the server in the background → monitor resources in real time → connect to Agent tools** — into a one-click experience. No more memorizing long command lines.
 
 **[中文文档 / Chinese](README.zh-CN.md)**
-> **Latest release: v0.7.0** — a live status-stats panel replaces the ad slot (tiles + sparklines + five-colour status dots, ad ⇄ stats auto-rotate), plus a custom chat template and an extra-arguments fallback box; MoE offload moved into the generation-parameters group. See [Release Notes](RELEASE_NOTES.md) and [CHANGELOG](CHANGELOG.md).
+> **Latest release: v0.7.5** — full alignment with llama.cpp v1.2.0 / latest nightly: Jinja and continuous-batching opt-out switches now actually work, a six-mode load-mode dropdown (including DIO), native `--reasoning-effort` plus a batch of newly exposed engine flags, `f8_e4m3` KV cache, updater nightly-pointer parsing and CUDA runtime packages, `/slots` speed fix and completed BAT validator; folds in v0.7.1 preference persistence. See [Release Notes](RELEASE_NOTES.md) and [CHANGELOG](CHANGELOG.md).
 
-## What's New in v0.7.0
+## What's New in v0.7.5
 
-### 📊 Status stats panel (ad-slot rework)
+### 🧩 Engine alignment with llama.cpp v1.2.0 / latest nightly
 
-- **Horizontal tiles with mini sparklines** — speed / GPU / memory / temperature, each with a
-  five-colour status dot (green = OK, blue = running, orange = strained, red = critical, purple =
-  error). Speed tile is a four-row table: current output, session output total, current input,
-  session input total — totals start when the server starts and clear when it stops. Temperature
-  draws two curves (green = CPU, blue = GPU) on a shared scale.
-- **Ad ⇄ stats toggle** — a small icon button on the left edge; the panel auto-rotates every 30 s and
-  sampling never pauses while the ad is shown.
+- **Jinja & continuous-batching opt-out** — both are on by default in llama.cpp; unchecking now
+  emits `--no-jinja` / `--no-cont-batching`, and Jinja defaults to on.
+- **Load-mode dropdown (`-lm` / `--load-mode`)** — default / auto / none / mmap / mlock /
+  mmap+mlock / dio replaces the two legacy checkboxes; older engines get the legacy
+  `--mlock` / `--no-mmap` / `--direct-io` translation and old configs migrate automatically.
+- **Newly exposed flags** — native `--reasoning-effort` (fallback `--chat-template-kwargs` on
+  old engines), `--no-chat-input-special`, `--no-webui`, `--tools all` (with safety tooltip),
+  `--ctx-checkpoints`, `--cache-reuse`, `--kv-unified/--no-kv-unified`,
+  `--slot-prompt-similarity`, `--no-mmproj-offload`, `--n-cpu-ffn`, `--override-tensor`,
+  `--moe-cache-fit`, `--moe-cache-host-mib`.
+- **KV `f8_e4m3`** — added to KV type dropdowns and the VRAM estimator (`q5_0/q5_1` added,
+  `q4_1` corrected).
 
-### 🧩 Custom chat template + extra-arguments fallback
+### 🚚 Updater, monitor & BAT validator
 
-- **Custom chat template (`--chat-template`)** — a multi-line box for models that ship without a
-  template or with a broken one. Bat export writes the template next to the batch as
-  `<alias>_chat_template.jinja` (`--chat-template-file`), because cmd.exe cannot carry inline
-  multi-line templates; bat import restores it.
-- **Extra-arguments fallback box** — one box for every llama.cpp flag the interface does not cover
-  yet, appended verbatim to the launch command; unbalanced quotes ignore the whole box.
+- **Nightly pointer** — stable releases that only ship `nightly-tag.txt` now show "points to
+  nightly bXXXX" with a button to open that nightly release.
+- **CUDA runtime packages** — `cudart-llama-bin-win-cuda-*.zip` are listed as optional
+  runtime packages and can be installed into the same directory.
+- **`/slots` speed fix** — reads `n_decoded` from `next_token` entries where newer llama.cpp
+  puts it; **BAT validator** fixes `-rea` → reasoning mode and whitelists all new flags.
+- **v0.7.1 folded in** — download-page search preferences and updater install-scope persist.
 
-### 🚚 MoE offload moved into the generation group
+### 🌐 Languages
 
-- The four MoE controls and the hint line now sit beside the VRAM budget they depend on; micro-batch
-  (`-ub`) moved down one row. The generation-parameters group is now a collapsible box (same toggle
-  as the other groups), expanded by default. Qwen4-35B-A3B was verified end to end (arch / embedded
-  MTP / draft pairing / thinking controls), and every emitted flag was cross-checked against
-  llama.cpp build 12977 with zero conflicts.
-- The temperature tile puts both readings on one line (`GPU: 42°, CPU: 38°`) instead of a
-  duplicated big number; its two curves (green = CPU, blue = GPU) share one scale.
+- All seven locale tables updated: 106 new / missing keys added to each (1343 entries each),
+  zero missing `t()` keys across 1336 scanned strings.
 
 ## What Problem Does It Solve?
 
@@ -134,8 +135,8 @@ Download from the [Releases](https://github.com/lop008/llama-gui-launcher/releas
 
 | File | Description |
 |------|-------------|
-| `LLama-Launcher-v0.7.0-win-x64.zip` | **Single-file** build (x64, ~47 MB) — extract and double-click `LLama-Launcher.exe`. First launch is slower (it unpacks to a temp dir, a few seconds); some antivirus may flag single-file executables — add an exception if needed. |
-| `LLama-Launcher-v0.7.0-win-x64-portable.zip` | **Portable** build (x64) — extract and run `LLama-Launcher.exe`; starts faster, no self-extraction. |
+| `LLama-Launcher-v0.7.5-win-x64.zip` | **Single-file** build (x64, ~47 MB) — extract and double-click `LLama-Launcher.exe`. First launch is slower (it unpacks to a temp dir, a few seconds); some antivirus may flag single-file executables — add an exception if needed. |
+| `LLama-Launcher-v0.7.5-win-x64-portable.zip` | **Portable** build (x64) — extract and run `LLama-Launcher.exe`; starts faster, no self-extraction. |
 
 > From **v0.7.0** on, releases ship **x64 only** by default; ARM64 packages and `Arm64.bat` are
 > produced on request only (the v0.6.x releases shipped four packages plus the ARM launcher script).
