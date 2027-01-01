@@ -1,6 +1,34 @@
 # LLama 启动器 发布说明 / Release Notes
 
-> 最新版本 / Latest release: **v0.8.0** · 发布日期 / Released: 2026-12-30
+> 最新版本 / Latest release: **v0.8.2** · 发布日期 / Released: 2027-01-01
+
+---
+
+# LLama 启动器 v0.8.2 发布说明 / Release Notes
+
+> 本版对齐 **llama.cpp v1.3.0**，把新增服务端参数接入界面、配置、命令拼装、BAT 校验与导入、命令解释、Agent 调参白名单和 7 张语言表。默认全部不传新参数，旧版 `llama-server` 会自动跳过不认识的新参数；另外高级参数区改为纵向滚动，避免新增行在窗口高度受限时与下方标签区重叠。
+
+## English (v0.8.2)
+
+- **BF16 activations** — `--act-type f32|bf16` selector; default not sent (f32), older engines skip it safely.
+- **Persistent disk prompt cache** — `--cache-disk DIR` (`-cdisk`), `--cache-disk-max-size N`, `--cache-disk-min-tokens N`, plus prerequisite `--cache-ram N` (`-cram`).
+- **Unified-KV preemption** — `--kv-unified-preempt` / `--no-kv-unified-preempt` selector.
+- **Tool-choice prompt hints** — `--prompt-hints on|off` selector.
+- **MoE cache CPU share** — `--moe-cache-cpu-share 0~1` in the MoE generation row.
+- **Alias support** — `-ctxcp` and `--swa-checkpoints` recognized as aliases of `--ctx-checkpoints` in BAT import and command explanation.
+- **UI** — advanced parameters are scrollable when the window is height-constrained; no existing controls or options were removed.
+- **Verification** — `tests/test_v080_agent.py`: 148/148 passed; `tests/test_v082_params.py`: 63/63 passed.
+
+## 中文
+
+- **BF16 激活**：新增 `--act-type f32|bf16` 下拉；默认不传（f32），旧引擎自动跳过。
+- **持久化磁盘提示词缓存**：新增 `--cache-disk DIR`（`-cdisk`）、`--cache-disk-max-size N`、`--cache-disk-min-tokens N`，以及前置项 `--cache-ram N`（`-cram`）。
+- **统一 KV 满时抢占**：新增 `--kv-unified-preempt` / `--no-kv-unified-preempt` 选择。
+- **工具选择提示**：新增 `--prompt-hints on|off` 选择。
+- **MoE 缓存 CPU 计算占比**：生成参数区 MoE 行新增 `--moe-cache-cpu-share 0~1`。
+- **别名支持**：`-ctxcp`、`--swa-checkpoints` 识别为 `--ctx-checkpoints` 的别名，用于 BAT 导入和命令解释。
+- **界面**：高级参数区改为纵向滚动，窗口高度受限时不再与下方标签区重叠；未删除任何已有控件或选项。
+- **验证**：`tests/test_v080_agent.py` 148/148 通过；`tests/test_v082_params.py` 63/63 通过。
 
 ---
 

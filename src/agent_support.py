@@ -38,6 +38,13 @@ UPGRADE_KEYS = {
     "moe_cache_mib": ("int", 0, 65536),
     "moe_cache_host_mib": ("int", 0, 131072),
     "moe_cache_fit": ("bool",),
+    "moe_cache_cpu_share": ("float", 0.0, 1.0),
+    "act_type": ("choice", ["", "f32", "bf16"]),
+    "cache_ram": ("int", -1, 1048576),
+    "cache_disk_max_size": ("int", -1, 1048576),
+    "cache_disk_min_tokens": ("int", 0, 1048576),
+    "kv_unified_preempt": ("choice", ["", "on", "off"]),
+    "prompt_hints": ("choice", ["", "on", "off"]),
     "temp": ("float", 0.0, 2.0),
     "top_p": ("float", 0.0, 1.0),
     "top_k": ("int", 0, 200),
@@ -51,7 +58,7 @@ UPGRADE_KEYS = {
 }
 
 # 会被写进升级上下文、但绝不允许模型直接修改的键（主机/网络/密钥）
-FROZEN_KEYS = ("host", "port", "api_key", "lan_share", "ssl_enabled", "extra_args", "chat_template")
+FROZEN_KEYS = ("host", "port", "api_key", "lan_share", "ssl_enabled", "extra_args", "chat_template", "cache_disk")
 
 
 def message_text(message):

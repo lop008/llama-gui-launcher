@@ -9,9 +9,22 @@
 A GUI launcher for llama.cpp local large language models. It turns the whole workflow — **pick a model → configure parameters → start the server in the background → monitor resources in real time → connect to Agent tools** — into a one-click experience. No more memorizing long command lines.
 
 **[中文文档 / Chinese](README.zh-CN.md)**
-> **Latest release: v0.8.0** — adds a built-in mini Agent (available after the local service starts): an **AI Chat** window toggled from the top-right button (advice only), a left-hand panel in the Agent Tools tab, **read-only startup file modification suggestions**, validated-tool highlighting with Open now, a persisted default Agent tool, a system custom upgrade hidden behind a progress mini window, and launch-file **AI analysis** combining self-analysis with local-model analysis in one merged report window. See [v0.8.0 new features](docs/new_features_v0.8.0.md), [v0.8.0 report](docs/fix_report_v0.8.0.md), [Release Notes](RELEASE_NOTES.md) and [CHANGELOG](CHANGELOG.md).
+> **Current version: v0.8.2** — aligns with **llama.cpp v1.3.0** server parameters: BF16 activations (`--act-type`), persistent disk prompt cache (`--cache-disk`, `--cache-disk-max-size`, `--cache-disk-min-tokens`) with `--cache-ram`, unified-KV preemption (`--kv-unified-preempt` / `--no-kv-unified-preempt`), tool-choice hints (`--prompt-hints`), and MoE cache CPU share (`--moe-cache-cpu-share`), wired through the UI, config, BAT validation, command explainer and all seven locale tables. See [CHANGELOG](CHANGELOG.md).
+>
+> **v0.8.0 built-in mini Agent (available after the local service starts)**: an **AI Chat** window toggled from the top-right button (advice only), a left-hand panel in the Agent Tools tab, **read-only startup file modification suggestions**, validated-tool highlighting with Open now, a persisted default Agent tool, a system custom upgrade hidden behind a progress mini window, and launch-file **AI analysis** combining self-analysis with local-model analysis in one merged report window. See [v0.8.0 new features](docs/new_features_v0.8.0.md), [v0.8.0 report](docs/fix_report_v0.8.0.md), [Release Notes](RELEASE_NOTES.md).
 
-## What's New in v0.8.0
+## What's New in v0.8.2
+
+### 🔧 Alignment with llama.cpp v1.3.0 parameters
+
+- **BF16 activations** — `--act-type f32|bf16` dropdown in Advanced parameters; default not sent (f32).
+- **Persistent disk prompt cache** — `--cache-disk` (`-cdisk`), `--cache-disk-max-size`, `--cache-disk-min-tokens`, plus prerequisite `--cache-ram` (`-cram`).
+- **Cache and prompt switches** — unified-KV preemption `--kv-unified-preempt` / `--no-kv-unified-preempt`, tool-choice hints `--prompt-hints on|off`, and MoE cache CPU share `--moe-cache-cpu-share` in the generation row.
+- **Aliases and compatibility** — `-ctxcp` / `--swa-checkpoints` are recognized as `--ctx-checkpoints` aliases; older engines skip unknown new flags safely.
+- **UI** — advanced parameters are vertically scrollable when the window is height-constrained, with no overlap against the tabs below.
+- **Verification** — `tests/test_v080_agent.py`: 148/148 passed; `tests/test_v082_params.py`: 63/63 passed.
+
+## Previous release v0.8.0
 
 ### 🤖 Built-in mini Agent (available after the service starts)
 
@@ -154,8 +167,8 @@ Download from the [Releases](https://github.com/lop008/llama-gui-launcher/releas
 
 | File | Description |
 |------|-------------|
-| `LLama-Launcher-v0.7.5-win-x64.zip` | **Single-file** build (x64, ~47 MB) — extract and double-click `LLama-Launcher.exe`. First launch is slower (it unpacks to a temp dir, a few seconds); some antivirus may flag single-file executables — add an exception if needed. |
-| `LLama-Launcher-v0.7.5-win-x64-portable.zip` | **Portable** build (x64) — extract and run `LLama-Launcher.exe`; starts faster, no self-extraction. |
+| `LLama-Launcher-v0.8.2-win-x64.zip` | **Single-file** build (x64, ~47 MB) — extract and double-click `LLama-Launcher.exe`. First launch is slower (it unpacks to a temp dir, a few seconds); some antivirus may flag single-file executables — add an exception if needed. |
+| `LLama-Launcher-v0.8.2-win-x64-portable.zip` | **Portable** build (x64) — extract and run `LLama-Launcher.exe`; starts faster, no self-extraction. |
 
 > Releases ship **Windows x64 only** (single-file + portable). ARM64 packages and `Arm64.bat` are no longer provided.
 

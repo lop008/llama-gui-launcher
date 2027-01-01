@@ -10,13 +10,28 @@
 
 基于 llama.cpp 的本地大模型图形化启动器。让「选模型 → 配参数 → 后台启动 → 实时监控 → 连接 Agent 工具」整条链路一键搞定，不再需要手敲命令行。
 
-> **最新版本：v0.8.0** —— 新增内置小 Agent 能力（服务运行后可用）：右上角 **AI 对话**小窗（点击打开 / 再点隐藏）、
+> **当前版本：v0.8.2** —— 对齐 **llama.cpp v1.3.0** 参数：新增 BF16 激活（`--act-type`）、
+> 持久化磁盘提示词缓存（`--cache-disk` 及上限/最小 Token）与 `--cache-ram`、统一 KV 满时抢占、工具选择提示（`--prompt-hints`）、
+> MoE 缓存 CPU 计算占比（`--moe-cache-cpu-share`），并同步界面、配置、BAT 校验、命令解释与 7 张语言表。详见 [更新日志](CHANGELOG.md)。
+>
+> **v0.8.0 内置小 Agent 能力（服务运行后可用）**：右上角 **AI 对话**小窗（点击打开 / 再点隐藏）、
 > Agent 工具页左侧面板、**启动文件修改建议（只读）**、工具可启动性检测与绿色高亮 +「立即打开」、底部默认 Agent 工具、
 > 系统自定义升级（隐藏主窗体 + 进度小窗）、启动文件 **AI 分析**（自主分析 + 本机模型 AI 分析，单窗口报告 + 底部合理性体检合并）。
 > 详见 [v0.8.0 新功能详解](docs/new_features_v0.8.0.md)、[v0.8.0 版本报告](docs/fix_report_v0.8.0.md)、
-> [发布说明](RELEASE_NOTES.md) 与 [更新日志](CHANGELOG.md)。
+> [发布说明](RELEASE_NOTES.md)。
 
-## 最新版本 v0.8.0 更新
+## 最新版本 v0.8.2 更新
+
+### 🔧 对齐 llama.cpp v1.3.0 参数
+
+- **BF16 激活**：高级参数区新增 `--act-type f32|bf16` 下拉，默认不传（f32）。
+- **磁盘提示词缓存**：新增 `--cache-disk`（`-cdisk`）、`--cache-disk-max-size`、`--cache-disk-min-tokens` 和前置项 `--cache-ram`（`-cram`）。
+- **缓存与提示词开关**：新增统一 KV 满时抢占 `--kv-unified-preempt` / `--no-kv-unified-preempt`、工具选择提示 `--prompt-hints on|off`，生成参数区新增 MoE 缓存 CPU 计算占比 `--moe-cache-cpu-share`。
+- **别名与兼容**：`-ctxcp`、`--swa-checkpoints` 识别为 `--ctx-checkpoints` 别名；旧版引擎自动跳过不认识的新参数。
+- **界面**：高级参数区支持纵向滚动，窗口高度受限时不会与下方标签区重叠。
+- **验证**：`tests/test_v080_agent.py` 148/148 通过；`tests/test_v082_params.py` 63/63 通过。
+
+## 历史版本 v0.8.0 更新
 
 ### 🤖 内置小 Agent（服务运行后可用）
 
@@ -168,8 +183,8 @@ python main.py
 
 | 文件 | 说明 |
 |------|------|
-| `LLama-Launcher-v0.7.5-win-x64.zip` | **单文件版**（x64，约 47 MB），解压后双击 `LLama-Launcher.exe`。首次启动较慢（需解压到临时目录，约几秒）；个别杀毒软件可能误报，加入白名单即可。 |
-| `LLama-Launcher-v0.7.5-win-x64-portable.zip` | **便携版**（x64），解压后运行 `LLama-Launcher.exe`，启动更快、无需自解压。 |
+| `LLama-Launcher-v0.8.2-win-x64.zip` | **单文件版**（x64，约 47 MB），解压后双击 `LLama-Launcher.exe`。首次启动较慢（需解压到临时目录，约几秒）；个别杀毒软件可能误报，加入白名单即可。 |
+| `LLama-Launcher-v0.8.2-win-x64-portable.zip` | **便携版**（x64），解压后运行 `LLama-Launcher.exe`，启动更快、无需自解压。 |
 
 > 仅发布 Windows x64 两个包（单文件版 + 便携版），不再提供 ARM64 包与 `Arm64.bat`。
 

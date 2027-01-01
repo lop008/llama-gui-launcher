@@ -144,7 +144,8 @@ def run_unit_tests():
     from src import __version__
     from src import launch_advisor as advisor
 
-    check("版本号为 0.8.0", __version__ == "0.8.0", __version__)
+    check("版本号不低于 0.8.0",
+          tuple(int(x) for x in __version__.split(".")) >= (0, 8, 0), __version__)
     check("配置默认值含 agent_default_tool", "agent_default_tool" in DEFAULTS)
     tmp = tempfile.mkdtemp(prefix="llama_cfg_test_")
     try:
@@ -302,7 +303,7 @@ def run_gui_tests(fake_url):
     # ---- 构造主窗口（offscreen，不启动真实服务）
     w = MainWindow(ROOT)
     app.processEvents()
-    check("窗口标题含 v0.8.0", "v0.8.0" in w.windowTitle(), w.windowTitle())
+    check("窗口标题含当前版本号", ("v" + __version__) in w.windowTitle(), w.windowTitle())
     check("右上角 Agent 小工具按键存在且在版本号右侧", hasattr(w, "btn_agent_mini")
           and hasattr(w, "label_llama_ver"))
     check("Agent 页左侧控件齐全",

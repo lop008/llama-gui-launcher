@@ -34,7 +34,8 @@ _FLAG_RE = re.compile(r"^-{1,2}[A-Za-z][\w-]*$")
 _NUM_FLAGS = ("-c", "--ctx-size", "-ngl", "--n-gpu-layers", "--gpu-layers",
               "-b", "--batch-size", "-ub", "--ubatch-size", "-t", "--threads",
               "--port", "-np", "--parallel", "-n", "--predict", "--n-predict",
-              "--timeout", "-ctk", "-ctv")
+              "--timeout", "-ctk", "-ctv",
+              "--cache-ram", "-cram", "--cache-disk-max-size", "--cache-disk-min-tokens")
 #: KV 缓存每元素字节数（按 ggml 块大小折算：q8_0 34/32≈1.0625、q4_0/q4_1/iq4_nl 约 0.56~0.63、
 #: q5_0 26/32≈0.8125、q5_1 28/32=0.875、f8_e4m3 1.0；f16/bf16 2.0、f32 4.0）
 _KV_BYTES = {"f16": 2.0, "bf16": 2.0, "f8_e4m3": 1.0, "q8_0": 1.06, "q4_0": 0.56,

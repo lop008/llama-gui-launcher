@@ -4,8 +4,8 @@
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QCheckBox, QComboBox, QDoubleSpinBox, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPlainTextEdit, QPushButton, QSpinBox, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QDoubleSpinBox, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QPlainTextEdit, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QVBoxLayout, QWidget,
 )
 from ..cmd_builder import KV_CACHE_TYPES, SPLIT_MODES
 from ..i18n import t
@@ -234,10 +234,86 @@ class LayoutAdvancedMixin:
               '例：blk\\.0\\.ffn_.*=CPU 把第 0 层 FFN 放 CPU；高级用法，不确定别填。'))
         grid.addWidget(self.edit_override_tensor, 7, 3, 1, 5)
 
-        # ---- 第 9/10 行：自定义对话模板 + 附加参数（v0.7.0）----
+        # ---- 第 8-10 行（v0.8.2）：llama.cpp v1.3.0 新增服务端参数 ----
+        grid.addWidget(QLabel(t('激活类型:')), 8, 0)
+        self.combo_act_type = QComboBox()
+        self.combo_act_type.addItem(t('默认（不传参数，f32）'), "")
+        self.combo_act_type.addItem("f32", "f32")
+        self.combo_act_type.addItem("bf16", "bf16")
+        self.combo_act_type.setToolTip(
+            t('激活值数据类型（--act-type，llama.cpp v1.3.0 新增）。\n'
+              'f32 = 默认；bf16 = 模型与设备支持时用 BF16 激活，减少激活显存占用，不支持会自动回退 f32。\n'
+              '旧版引擎不支持时会自动忽略，不会导致启动失败。'))
+        grid.addWidget(self.combo_act_type, 8, 1)
+
+        grid.addWidget(QLabel(t('工具选择提示:')), 8, 2)
+        self.combo_prompt_hints = QComboBox()
+        self.combo_prompt_hints.addItem(t('默认（不传参数）'), "")
+        self.combo_prompt_hints.addItem(t('开启 (--prompt-hints on)'), "on")
+        self.combo_prompt_hints.addItem(t('关闭 (--prompt-hints off)'), "off")
+        self.combo_prompt_hints.setToolTip(
+            t('是否在对话提示词里加入工具选择提示（--prompt-hints on|off，v1.3.0 新增，引擎默认 on）。\n'
+              '开启后帮助模型更稳定地判断何时调用工具；不使用工具时无需改动。'))
+        grid.addWidget(self.combo_prompt_hints, 8, 3)
+
+        grid.addWidget(QLabel(t('统一KV满时抢占:')), 8, 4)
+        self.combo_kv_preempt = QComboBox()
+        self.combo_kv_preempt.addItem(t('默认（不传参数）'), "")
+        self.combo_kv_preempt.addItem(t('开启 (--kv-unified-preempt)'), "on")
+        self.combo_kv_preempt.addItem(t('关闭 (--no-kv-unified-preempt)'), "off")
+        self.combo_kv_preempt.setToolTip(
+            t('统一 KV 缓存满时的抢占调度（--kv-unified-preempt / --no-kv-unified-preempt，v1.3.0 新增）。\n'
+              '开启（引擎默认）：缓存满时暂停最新请求，腾出空间后再重算，而不是直接失败；\n'
+              '关闭后缓存满时新请求会直接报错。仅在启用统一 KV 缓存时有意义。'))
+        grid.addWidget(self.combo_kv_preempt, 8, 5)
+
+        grid.addWidget(QLabel(t('提示词缓存RAM(MiB):')), 9, 0)
+        self.spin_cache_ram = QSpinBox()
+        self.spin_cache_ram.setRange(-2, 1048576)
+        self.spin_cache_ram.setSingleStep(512)
+        self.spin_cache_ram.setValue(-2)
+        self.spin_cache_ram.setSpecialValueText(t('-2 = 不设置（引擎默认 8192）'))
+        self.spin_cache_ram.setToolTip(
+            t('提示词内存缓存上限（--cache-ram N，单位 MiB）。\n'
+              '-2 = 不传，使用引擎默认 8192 MiB；-1 = 不限制；0 = 关闭提示词缓存。\n'
+              '它是磁盘提示词缓存（--cache-disk）的前提，设为 0 时磁盘缓存不会生效。'))
+        grid.addWidget(self.spin_cache_ram, 9, 1)
+
+        grid.addWidget(QLabel(t('磁盘提示词缓存目录:')), 9, 2)
+        self.edit_cache_disk = QLineEdit()
+        self.edit_cache_disk.setPlaceholderText(t('留空 = 不启用；例如 D:\\llama-cache-disk'))
+        self.edit_cache_disk.setToolTip(
+            t('持久化磁盘提示词缓存目录（--cache-disk，v1.3.0 新增，实验性）。\n'
+              '从内存缓存淘汰的提示词会保存在这里，服务重启后仍可复用；留空 = 不启用。\n'
+              '需要提示词缓存未关闭；旧版引擎不支持时会自动忽略。'))
+        grid.addWidget(self.edit_cache_disk, 9, 3, 1, 5)
+
+        grid.addWidget(QLabel(t('磁盘缓存上限(MiB):')), 10, 0)
+        self.spin_cache_disk_max = QSpinBox()
+        self.spin_cache_disk_max.setRange(-1, 1048576)
+        self.spin_cache_disk_max.setSingleStep(512)
+        self.spin_cache_disk_max.setValue(-1)
+        self.spin_cache_disk_max.setSpecialValueText(t('-1 = 不限制'))
+        self.spin_cache_disk_max.setToolTip(
+            t('磁盘提示词缓存目录的最大占用（--cache-disk-max-size，单位 MiB）。\n'
+              '超出上限时优先删除最旧的文件；-1 = 不传，不限制大小。'))
+        grid.addWidget(self.spin_cache_disk_max, 10, 1)
+
+        grid.addWidget(QLabel(t('磁盘缓存最小Token:')), 10, 2)
+        self.spin_cache_disk_min = QSpinBox()
+        self.spin_cache_disk_min.setRange(0, 1048576)
+        self.spin_cache_disk_min.setSingleStep(256)
+        self.spin_cache_disk_min.setValue(0)
+        self.spin_cache_disk_min.setSpecialValueText(t('0 = 不设置（引擎默认 1024）'))
+        self.spin_cache_disk_min.setToolTip(
+            t('写入或读取磁盘提示词缓存的最小 token 数（--cache-disk-min-tokens）。\n'
+              '太短的提示词重新计算更快，默认 1024；0 = 不传，使用引擎默认值。'))
+        grid.addWidget(self.spin_cache_disk_min, 10, 3)
+
+        # ---- 第 11/12 行：自定义对话模板 + 附加参数（v0.7.0）----
         # 两个都是「兜底通道」：模板救模型没带模板/模板坏了的急，附加参数覆盖
         # 界面还没收录的所有 llama.cpp 参数。多行文本框独占整行宽度。
-        grid.addWidget(QLabel(t('自定义对话模板:')), 9, 0, 1, 8)
+        grid.addWidget(QLabel(t('自定义对话模板:')), 11, 0, 1, 8)
         self.edit_chat_tpl = QPlainTextEdit()
         self.edit_chat_tpl.setPlaceholderText(t('留空 = 使用模型内置模板'))
         self.edit_chat_tpl.setMaximumHeight(76)
@@ -247,9 +323,9 @@ class LayoutAdvancedMixin:
               '留空 = 不传该参数（用模型内置模板）。\n'
               '导出 .bat 时模板会自动写成 bat 同目录的随附 .jinja 文件（--chat-template-file），\n'
               '双击启动不受模板里的换行/引号影响。'))
-        grid.addWidget(self.edit_chat_tpl, 10, 0, 1, 8)
+        grid.addWidget(self.edit_chat_tpl, 12, 0, 1, 8)
 
-        grid.addWidget(QLabel(t('附加参数:')), 11, 0, 1, 8)
+        grid.addWidget(QLabel(t('附加参数:')), 13, 0, 1, 8)
         self.edit_extra_args = QPlainTextEdit()
         self.edit_extra_args.setPlaceholderText(t('例如: --seed 42 --min-p 0.05'))
         self.edit_extra_args.setMaximumHeight(56)
@@ -258,7 +334,7 @@ class LayoutAdvancedMixin:
               '按 shell 规则拆分：含空格的值用引号包住。\n'
               '例如：--seed 42 --min-p 0.05 --no-webui\n'
               '引号不配对时整段忽略，避免把半截参数传给 llama-server。'))
-        grid.addWidget(self.edit_extra_args, 12, 0, 1, 8)
+        grid.addWidget(self.edit_extra_args, 14, 0, 1, 8)
 
         # ---- 「生成参数」分组：每行 4 组 ----
         # 第 0 行末尾：批大小（前三组 上下文预设/上下文长度/预测Token 在 _build_basic）
@@ -391,6 +467,18 @@ class LayoutAdvancedMixin:
               '用于模型连内存都放不下时，在 MoE 缓存与模型文件之间加一层 host RAM 缓冲；\n'
               '需配合 --moe-cache-mib 或 --moe-cache-fit。仅 v1.2.0 之后的 nightly 引擎支持。'))
         self._gen_grid.addWidget(self.spin_moe_cache_host, 5, 3)
+        self._gen_grid.addWidget(QLabel(t('CPU计算占比:')), 5, 4)
+        self.spin_moe_cpu_share = QDoubleSpinBox()
+        self.spin_moe_cpu_share.setRange(0.0, 1.0)
+        self.spin_moe_cpu_share.setSingleStep(0.05)
+        self.spin_moe_cpu_share.setDecimals(2)
+        self.spin_moe_cpu_share.setValue(0.0)
+        self.spin_moe_cpu_share.setSpecialValueText(t('0 = 不设置'))
+        self.spin_moe_cpu_share.setToolTip(
+            t('MoE 缓存已满时，未命中的专家改为由 CPU 从 host 缓存直接计算的比例（--moe-cache-cpu-share，0~1）。\n'
+              '0 = 不传（默认，未命中时上传给 GPU 计算）；调高可减少 GPU 上传开销，但会占用 CPU 算力。\n'
+              '仅 MoE 模型且开启专家缓存时有效，旧版引擎会自动忽略。'))
+        self._gen_grid.addWidget(self.spin_moe_cpu_share, 5, 5)
 
         self.label_moe_hint = QLabel(t('MoE 模型显存不足时优先用「前 N 层放 CPU」'))
         self.label_moe_hint.setStyleSheet("color: #8a8a8a;")
@@ -439,4 +527,18 @@ class LayoutAdvancedMixin:
         self._gen_grid.addWidget(kv_label, 2, 6)
         self._gen_grid.addWidget(kv_box, 2, 7)
 
-        lay.addLayout(grid)
+        # 高级参数行数较多（v0.8.2 再增 3 行）：放进纵向滚动区，窗口高度受限时
+        # 可滚动查看全部控件，避免折叠面板被压缩后多行叠在一起。
+        advanced_host = QWidget()
+        advanced_host.setLayout(grid)
+        # 横向忽略内容的 sizeHint：8 列网格和跨列多行文本框自然宽度很大，
+        # 交给滚动区按视口宽度收缩，避免出现横向滚动条。
+        advanced_host.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        advanced_scroll = QScrollArea()
+        advanced_scroll.setObjectName('advanced_scroll')
+        advanced_scroll.setWidgetResizable(True)
+        advanced_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        advanced_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        advanced_scroll.setMinimumHeight(60)
+        advanced_scroll.setWidget(advanced_host)
+        lay.addWidget(advanced_scroll)

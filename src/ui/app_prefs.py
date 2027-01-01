@@ -261,14 +261,23 @@ class AppPrefsMixin:
                   + lm.top() + lm.bottom() + 4)
         tabs_min = self.tabs.minimumHeight()
         want = self.params_panel.sizeHint().height()
+        # 弹窗顶部标题区、主按钮区、状态统计面板也占高度：直接用「窗口总高 - 上下分栏区
+        # 实际高度」当固定占位，否则 room 会算大，参数区最小高度把下方标签区顶到重叠。
+        splitter = getattr(self, "_splitter_widget", None)
+        fixed = (max(0, self.height() - splitter.height())
+                 if splitter is not None and splitter.height() > 0 else chrome)
         # 想完全展开需要多高；再拿屏幕可用高度兜住，否则窗口会长到标题栏跑出屏幕
-        need = min(want + tabs_min + chrome, self._screen_height())
+        need = min(want + tabs_min + fixed, self._screen_height())
         if self.height() < need:
             self.resize(self.width(), need)   # 高度够用就一点不动；不够才补差（只增不减）
+            QApplication.processEvents()
         # 关键：参数区最小高度只钉到「现在真能占到的那一截」，不能钉整块 sizeHint。
         # 钉成 sizeHint 会把整个窗口的最小尺寸一起顶上去 —— 表现就是点一下「高级参数」
         # 窗口被迫拉长、再点一下又缩回去，功能区跟着一起抖。
-        room = max(0, self.height() - chrome - tabs_min)
+        if splitter is not None and splitter.height() > 0:
+            room = max(0, splitter.height() - tabs_min)
+        else:
+            room = max(0, self.height() - fixed - tabs_min)
         self.params_panel.setMinimumHeight(min(want, room))
 
     def _screen_height(self):

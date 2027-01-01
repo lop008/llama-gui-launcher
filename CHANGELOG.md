@@ -2,6 +2,42 @@
 
 All notable changes to LLama 启动器 / LLama Launcher.
 
+## [0.8.2] - 2027-01-01
+
+Aligns the launcher with **llama.cpp v1.3.0** (`b13865`) and exposes the new server-side
+options in the UI, config, command builder, BAT validator/importer, command explainer and
+all seven locale tables.
+
+### Added
+
+- **BF16 activations** — `--act-type f32|bf16` (new in v1.3.0), default not passed; older engines skip it automatically.
+- **Persistent disk prompt cache** — `--cache-disk DIR` / `-cdisk`, `--cache-disk-max-size N`,
+  `--cache-disk-min-tokens N`, plus the prerequisite `--cache-ram N` / `-cram`
+  (`-2` = not set / engine default 8192 MiB, `-1` = unlimited, `0` = disable). Disk cache
+  sub-options are sent only when a cache directory is set and prompt cache is not disabled.
+- **Unified-KV preemption** — `--kv-unified-preempt` / `--no-kv-unified-preempt` selector.
+- **Tool-choice prompt hints** — `--prompt-hints on|off` selector.
+- **MoE cache CPU share** — `--moe-cache-cpu-share 0~1` in the MoE generation row.
+- **Alias recognition** — `-ctxcp` and `--swa-checkpoints` are recognized as aliases of `--ctx-checkpoints`
+  in save/import/validation/explanation.
+- All new options are guarded against older engines (`--help` cache check) so existing
+  `llama-server` builds are never broken by unknown flags.
+- Agent upgrade whitelist accepts the new safe tuning keys; `cache_disk` path is frozen.
+
+### Changed
+
+- Version bumped to **0.8.2**.
+- 高级参数页新增「v1.3.0 服务端参数」区（激活类型 / 工具选择提示 / 统一 KV 抢占 / 提示词缓存 RAM / 磁盘提示词缓存目录及上限 / 最小 Token）。
+- 高级参数区改为纵向滚动容器，并修正展开时窗口高度分配，避免新增行在窗口高度受限时与标签区重叠。
+- 7 locale tables updated with all new UI strings, parameter descriptions and value hints.
+
+### Verified
+
+- v0.8.0 regression suite: **148/148 passed**.
+- v0.8.2 parameter adaptation suite: **63/63 passed** (command building, old-engine guards,
+  BAT parsing/aliases, command explainer, locale coverage, offscreen GUI round-trip,
+  and local `llama-server --help` confirmation).
+
 ## [0.8.0] - 2026-12-30
 
 Adds the built-in mini Agent layer, available only while the local llama-server is running.

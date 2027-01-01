@@ -27,6 +27,7 @@ class ConfigIOMixin:
             self.combo_moe, self.combo_moe_preset,
             self.spin_moe_layers, self.spin_moe_cache,
             self.check_moe_cache_fit, self.spin_moe_cache_host,
+            self.spin_moe_cpu_share,
             self.combo_spec, self.combo_draft, self.spin_spec_n,
             self.check_jinja, self.combo_thinking, self.combo_reasoning,
             self.spin_reasoning_budget,
@@ -34,6 +35,9 @@ class ConfigIOMixin:
             self.check_mmproj_gpu, self.spin_ctxcp, self.spin_cache_reuse,
             self.spin_sps, self.combo_kv_unified, self.spin_n_cpu_ffn,
             self.edit_override_tensor,
+            self.combo_act_type, self.combo_prompt_hints, self.combo_kv_preempt,
+            self.spin_cache_ram, self.edit_cache_disk, self.spin_cache_disk_max,
+            self.spin_cache_disk_min,
             self.edit_chat_tpl, self.edit_extra_args,
         ]
 
@@ -58,6 +62,8 @@ class ConfigIOMixin:
             self.check_moe_cache_fit.setEnabled(not dense)
         if hasattr(self, "spin_moe_cache_host"):
             self.spin_moe_cache_host.setEnabled((not dense) and (mode != "off" or fit))
+        if hasattr(self, "spin_moe_cpu_share"):
+            self.spin_moe_cpu_share.setEnabled((not dense) and (mode != "off" or fit))
 
     def _gather_server_cfg(self):
         ssl_on = self.check_ssl.isChecked()
@@ -92,6 +98,7 @@ class ConfigIOMixin:
             "moe_preset": str(self.combo_moe_preset.currentData() or ""),
             "moe_cache_fit": self.check_moe_cache_fit.isChecked(),
             "moe_cache_host_mib": self.spin_moe_cache_host.value(),
+            "moe_cache_cpu_share": round(float(self.spin_moe_cpu_share.value()), 4),
             # 多显卡（功能 3）
             "devices": [c.property("dev_name") for c in getattr(self, "gpu_checks", [])
                         if c.isChecked() and c.property("dev_name")],
@@ -126,6 +133,14 @@ class ConfigIOMixin:
             "slot_prompt_similarity": round(float(self.spin_sps.value()), 4),
             "n_cpu_ffn": self.spin_n_cpu_ffn.value(),
             "override_tensor": self.edit_override_tensor.text().strip(),
+            # v0.8.2：对齐 llama.cpp v1.3.0 新增参数
+            "act_type": str(self.combo_act_type.currentData() or ""),
+            "prompt_hints": str(self.combo_prompt_hints.currentData() or ""),
+            "kv_unified_preempt": str(self.combo_kv_preempt.currentData() or ""),
+            "cache_ram": self.spin_cache_ram.value(),
+            "cache_disk": self.edit_cache_disk.text().strip(),
+            "cache_disk_max_size": self.spin_cache_disk_max.value(),
+            "cache_disk_min_tokens": self.spin_cache_disk_min.value(),
             # 自定义对话模板 / 附加参数（v0.7.0）：多行文本框，空 = 不下发
             "chat_template": self.edit_chat_tpl.toPlainText().strip(),
             "extra_args": self.edit_extra_args.toPlainText().strip(),
@@ -265,6 +280,27 @@ class ConfigIOMixin:
         _kvi = self.combo_kv_unified.findData(str(s.get("kv_unified") or ""))
         self.combo_kv_unified.setCurrentIndex(_kvi if _kvi >= 0 else 0)
         self.edit_override_tensor.setText(str(s.get("override_tensor") or ""))
+        # v0.8.2：llama.cpp v1.3.0 新增参数回填
+        _ati = self.combo_act_type.findData(str(s.get("act_type") or "").strip().lower())
+        self.combo_act_type.setCurrentIndex(_ati if _ati >= 0 else 0)
+        _phi = self.combo_prompt_hints.findData(str(s.get("prompt_hints") or "").strip().lower())
+        self.combo_prompt_hints.setCurrentIndex(_phi if _phi >= 0 else 0)
+        _kpi = self.combo_kv_preempt.findData(str(s.get("kv_unified_preempt") or "").strip().lower())
+        self.combo_kv_preempt.setCurrentIndex(_kpi if _kpi >= 0 else 0)
+        for _spin, _key, _default in (
+            (self.spin_cache_ram, "cache_ram", -2),
+            (self.spin_cache_disk_max, "cache_disk_max_size", -1),
+            (self.spin_cache_disk_min, "cache_disk_min_tokens", 0),
+        ):
+            try:
+                _spin.setValue(int(s.get(_key, _default)))
+            except (TypeError, ValueError):
+                _spin.setValue(_default)
+        self.edit_cache_disk.setText(str(s.get("cache_disk") or ""))
+        try:
+            self.spin_moe_cpu_share.setValue(float(s.get("moe_cache_cpu_share", 0.0) or 0.0))
+        except (TypeError, ValueError):
+            self.spin_moe_cpu_share.setValue(0.0)
 
         # 启动时行为：残留进程检测 / 端口占用建议
         self.check_residual.setChecked(bool(d.get("check_residual", True)))

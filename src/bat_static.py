@@ -42,15 +42,25 @@ _PARAM_FLAGS = {
     "--ssl-cert-file": "ssl_cert_file",
     "--tools": "tools",
     "--ctx-checkpoints": "ctx_checkpoints",
+    "-ctxcp": "ctx_checkpoints",
+    "--swa-checkpoints": "ctx_checkpoints",
     "--cache-reuse": "cache_reuse",
     "--slot-prompt-similarity": "slot_prompt_similarity",
     "--override-tensor": "override_tensor", "-ot": "override_tensor",
     "--n-cpu-ffn": "n_cpu_ffn",
     "--moe-cache-mib": "moe_cache_mib",
     "--moe-cache-host-mib": "moe_cache_host_mib",
+    "--moe-cache-cpu-share": "moe_cache_cpu_share",
     "--n-cpu-moe": "moe_layers", "-ncmoe": "moe_layers",
     # llama.cpp 0.4.1 起用 -lm/--load-mode 取代 --mlock/--mmap/--no-mmap/--direct-io
     "-lm": "load_mode", "--load-mode": "load_mode",
+    # v0.8.2：llama.cpp v1.3.0 新增参数
+    "--act-type": "act_type",
+    "--cache-ram": "cache_ram", "-cram": "cache_ram",
+    "--cache-disk": "cache_disk", "-cdisk": "cache_disk",
+    "--cache-disk-max-size": "cache_disk_max_size",
+    "--cache-disk-min-tokens": "cache_disk_min_tokens",
+    "--prompt-hints": "prompt_hints",
 }
 
 # 布尔开关（不带值）：识别后不吞掉下一个 token。
@@ -68,6 +78,8 @@ _FLAG_FLAGS = {
     "--no-webui": "no_webui",
     "--kv-unified": "kv_unified",
     "--no-kv-unified": "no_kv_unified",
+    "--kv-unified-preempt": "kv_unified_preempt",
+    "--no-kv-unified-preempt": "no_kv_unified_preempt",
     "--mmproj-offload": "mmproj_offload",
     "--no-mmproj-offload": "no_mmproj_offload",
     "--moe-cache-fit": "moe_cache_fit",
@@ -95,6 +107,7 @@ _PARAM_LABELS = {
     "n_cpu_ffn": t('FFN层放CPU(--n-cpu-ffn)'),
     "moe_cache_mib": t('专家缓存(--moe-cache-mib)'),
     "moe_cache_host_mib": t('Host缓存(--moe-cache-host-mib)'),
+    "moe_cache_cpu_share": t('MoE缓存CPU计算占比(--moe-cache-cpu-share)'),
     "moe_layers": t('MoE卸载层数(--n-cpu-moe)'),
     "chat_template_kwargs": t('模板参数(--chat-template-kwargs)'),
     "chat_template": t('自定义对话模板(--chat-template)'),
@@ -111,10 +124,18 @@ _PARAM_LABELS = {
     "no_webui": t('禁用内置聊天界面(--no-webui)'),
     "kv_unified": t('统一KV缓存(--kv-unified)'),
     "no_kv_unified": t('关闭统一KV缓存(--no-kv-unified)'),
+    "kv_unified_preempt": t('统一KV满时抢占(--kv-unified-preempt)'),
+    "no_kv_unified_preempt": t('关闭统一KV抢占(--no-kv-unified-preempt)'),
     "mmproj_offload": t('视觉投影器放GPU(--mmproj-offload)'),
     "no_mmproj_offload": t('视觉投影器放CPU(--no-mmproj-offload)'),
     "moe_cache_fit": t('MoE缓存自动适配(--moe-cache-fit)'),
     "metrics": t('指标统计(--metrics)'),
+    "act_type": t('激活类型(--act-type)'),
+    "cache_ram": t('提示词缓存RAM(--cache-ram)'),
+    "cache_disk": t('磁盘提示词缓存(--cache-disk)'),
+    "cache_disk_max_size": t('磁盘缓存上限(--cache-disk-max-size)'),
+    "cache_disk_min_tokens": t('磁盘缓存最小Token(--cache-disk-min-tokens)'),
+    "prompt_hints": t('工具选择提示(--prompt-hints)'),
 }
 
 _EXE_RE = re.compile(r"llama-(server|cli)\.exe$", re.IGNORECASE)

@@ -157,6 +157,12 @@ def _moe_args(s, model_path="", exe=""):
         host_cache = 0
     if host_cache > 0 and _engine_has(exe, "--moe-cache-host-mib", strict=True):
         args += ["--moe-cache-host-mib", str(host_cache)]
+    try:
+        cpu_share = float(s.get("moe_cache_cpu_share", 0.0) or 0.0)
+    except (TypeError, ValueError):
+        cpu_share = 0.0
+    if 0.0 < cpu_share <= 1.0 and _engine_has(exe, "--moe-cache-cpu-share", strict=True):
+        args += ["--moe-cache-cpu-share", f"{cpu_share:.2f}"]
     return args
 
 
@@ -326,6 +332,46 @@ def build_args(model_path, mmproj_path, s, llama_dir, launcher_exe=None):
     elif kvu == "off":
         if _engine_has(exe, "--no-kv-unified"):
             args.append("--no-kv-unified")
+    # ---- v0.8.2：对齐 llama.cpp v1.3.0 新增服务端参数 ----
+    # BF16 激活值（需引擎支持；旧引擎跳过，避免 invalid argument 启动失败）
+    act = str(s.get("act_type") or "").strip().lower()
+    if act in ("f32", "bf16") and _engine_has(exe, "--act-type", strict=True):
+        args += ["--act-type", act]
+    # 提示词内存缓存（--cache-ram，-1 = 不限，0 = 关闭；默认不传，引擎默认 8192 MiB）
+    try:
+        cram = int(s.get("cache_ram", -2))
+    except (TypeError, ValueError):
+        cram = -2
+    if cram >= -1 and _engine_has(exe, "--cache-ram", strict=True):
+        args += ["--cache-ram", str(cram)]
+    # 持久化磁盘提示词缓存（--cache-disk 目录；需要 cache-ram 未关闭）
+    cdisk = str(s.get("cache_disk") or "").strip()
+    if cdisk and cram != 0 and _engine_has(exe, "--cache-disk", strict=True):
+        args += ["--cache-disk", cdisk]
+        try:
+            cdisk_max = int(s.get("cache_disk_max_size", -1))
+        except (TypeError, ValueError):
+            cdisk_max = -1
+        if cdisk_max >= 0 and _engine_has(exe, "--cache-disk-max-size", strict=True):
+            args += ["--cache-disk-max-size", str(cdisk_max)]
+        try:
+            cdisk_min = int(s.get("cache_disk_min_tokens", 0) or 0)
+        except (TypeError, ValueError):
+            cdisk_min = 0
+        if cdisk_min > 0 and _engine_has(exe, "--cache-disk-min-tokens", strict=True):
+            args += ["--cache-disk-min-tokens", str(cdisk_min)]
+    # 统一 KV 满时抢占调度（v1.3.0：暂停最新请求稍后重算，而不是直接失败）
+    kvp = str(s.get("kv_unified_preempt") or "").strip().lower()
+    if kvp == "on":
+        if _engine_has(exe, "--kv-unified-preempt", strict=True):
+            args.append("--kv-unified-preempt")
+    elif kvp == "off":
+        if _engine_has(exe, "--no-kv-unified-preempt", strict=True):
+            args.append("--no-kv-unified-preempt")
+    # 工具选择提示（v1.3.0：--prompt-hints on|off，默认 on）
+    ph = str(s.get("prompt_hints") or "").strip().lower()
+    if ph in ("on", "off") and _engine_has(exe, "--prompt-hints", strict=True):
+        args += ["--prompt-hints", ph]
     try:
         sps = float(s.get("slot_prompt_similarity", -1))
     except (TypeError, ValueError):

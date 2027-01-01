@@ -26,10 +26,18 @@ VALUE_FLAGS = {
     "--tools", "--ctx-checkpoints", "--cache-reuse", "--slot-prompt-similarity",
     "--n-cpu-ffn", "--override-tensor", "-ot", "--moe-cache-host-mib",
     "--reasoning-effort", "-lm", "--load-mode",
+    # v0.8.2 新收录（llama.cpp v1.3.0）
+    "--act-type", "--cache-ram", "-cram", "--cache-disk", "-cdisk",
+    "--cache-disk-max-size", "--cache-disk-min-tokens", "--prompt-hints",
+    "--moe-cache-cpu-share", "-ctxcp", "--swa-checkpoints",
 }
 
 # 长写法 → 表内 key，避免同一条说明写两遍
-ALIAS = {"--model": "-m", "--load-mode": "-lm", "--override-tensor": "-ot", "--threads": "-t"}
+ALIAS = {
+    "--model": "-m", "--load-mode": "-lm", "--override-tensor": "-ot", "--threads": "-t",
+    "-cram": "--cache-ram", "-cdisk": "--cache-disk", "-ctxcp": "--ctx-checkpoints",
+    "--swa-checkpoints": "--ctx-checkpoints",
+}
 
 # 参数作用说明。key 用中文原文（界面语言由 t() 在取用时才翻译，切语言立即生效）。
 DESC = {
@@ -93,6 +101,16 @@ DESC = {
     "--moe-cache-fit": "让引擎按空闲显存/内存自动挑选 MoE 缓存参数（只补全未显式填写的项，需较新的 nightly 引擎）。",
     "--moe-cache-host-mib": "MoE 缓存的 host 内存层大小（MiB）：模型连内存都放不下时，在专家缓存与模型文件之间加一层缓冲。",
     "--reasoning-effort": "思考强度（新引擎原生参数）：控制模型思考深度，取值如 minimal/low/medium/high 等，需启用 Jinja。",
+    # ---- v0.8.2 对齐 llama.cpp v1.3.0 新增 ----
+    "--act-type": "激活值数据类型（v1.3.0 新增）：可选 f32 或 bf16；bf16 在模型与设备支持时减少激活显存占用，否则自动回退 f32。",
+    "--cache-ram": "提示词内存缓存上限（MiB）：0 = 关闭，-1 = 不限制；默认由引擎决定（8192 MiB）。",
+    "--cache-disk": "持久化磁盘提示词缓存目录（v1.3.0 新增，实验性）：从内存缓存淘汰的提示词会保存到该目录，重启后仍可复用；需要提示词缓存未关闭。",
+    "--cache-disk-max-size": "磁盘提示词缓存目录的最大占用（MiB）：超出后优先删除最旧的文件；-1 或不传表示不限制。",
+    "--cache-disk-min-tokens": "写入/读取磁盘提示词缓存的最小 token 数：太短的提示词重新计算更快；默认 1024。",
+    "--kv-unified-preempt": "统一 KV 缓存满时暂停最新请求，等腾出空间后再重新计算，而不是直接报错失败（v1.3.0 新增，默认开启）。",
+    "--no-kv-unified-preempt": "关闭统一 KV 满时的抢占重算调度：缓存满时新请求会直接失败（v1.3.0 新增）。",
+    "--prompt-hints": "是否在对话提示词里加入工具选择提示（v1.3.0 新增，取 on/off，默认 on）：帮助模型更稳定地决定何时调用工具。",
+    "--moe-cache-cpu-share": "MoE 缓存已满时，未命中的专家改为由 CPU 从 host 缓存直接计算的比例（0~1，默认 0 = 上传给 GPU 计算）。",
 }
 
 # 少数参数值得把「当前取值」也讲清楚，否则用户看不出这个数字意味着什么
@@ -112,6 +130,14 @@ VALUE_HINT = {
     "--n-cpu-ffn": "当前：前 {0} 层的稠密 FFN 放在 CPU。",
     "--moe-cache-host-mib": "当前：host 内存缓存层 {0} MiB。",
     "--tools": "当前工具集：{0}。",
+    # v0.8.2（llama.cpp v1.3.0）
+    "--act-type": "当前激活类型：{0}。",
+    "--cache-ram": "当前：提示词内存缓存 {0} MiB（-1 = 不限，0 = 关闭）。",
+    "--cache-disk": "当前磁盘提示词缓存目录：{0}。",
+    "--cache-disk-max-size": "当前：磁盘提示词缓存上限 {0} MiB。",
+    "--cache-disk-min-tokens": "当前：写入磁盘缓存的最小 token 数 {0}。",
+    "--prompt-hints": "当前工具选择提示：{0}。",
+    "--moe-cache-cpu-share": "当前：缓存未命中时交由 CPU 直接计算的比例 {0}。",
 }
 
 UNKNOWN = "未收录的参数：原样交给 llama-server 处理。"

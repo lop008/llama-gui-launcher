@@ -40,6 +40,16 @@ DEFAULTS = {
         # 与 host RAM 缓存层（--moe-cache-host-mib）
         "moe_cache_fit": False,
         "moe_cache_host_mib": 0,
+        # v0.8.2：MoE 缓存未命中时直接交给 CPU 计算的比例（--moe-cache-cpu-share，0 = 不传）
+        "moe_cache_cpu_share": 0.0,
+        # v0.8.2 对齐 llama.cpp v1.3.0 新增参数
+        "act_type": "",                   # --act-type（""=不传/f32；可选 f32 / bf16）
+        "cache_ram": -2,                  # --cache-ram N MiB（-2=不传/引擎默认；-1=不限，0=关闭）
+        "cache_disk": "",                 # --cache-disk DIR（空=不启用磁盘提示词缓存）
+        "cache_disk_max_size": -1,        # --cache-disk-max-size N MiB（-1=不限制/不传）
+        "cache_disk_min_tokens": 0,       # --cache-disk-min-tokens N（0=不传/引擎默认 1024）
+        "kv_unified_preempt": "",         # ""/on/off → --kv-unified-preempt / --no-kv-unified-preempt
+        "prompt_hints": "",               # ""/on/off → --prompt-hints on|off
         "ctx": 32768,
         "n_predict": 8192,
         "threads": -1,

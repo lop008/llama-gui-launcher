@@ -337,6 +337,7 @@ class MainUiBuildMixin:
         tabs.tabBar().tabMoved.connect(self._on_tab_moved)
         splitter_layout.addWidget(self.tabs, 1)
         root.addWidget(splitter_widget)
+        self._splitter_widget = splitter_widget
 
         # ---- 主按钮区（C1: 双排 × 5 列共 10 个；广告位在网格右侧）----
         self.btn_start = QPushButton(t('启动服务'))

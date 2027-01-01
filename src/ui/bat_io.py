@@ -264,6 +264,10 @@ class BatIOMixin:
                 ("moe_cache_mib", self.spin_moe_cache, t('专家缓存(MiB)'), 0, 1048576),
                 ("moe_cache_host_mib", self.spin_moe_cache_host, t('Host缓存(MiB)'), 0, 1048576),
                 ("moe_layers", self.spin_moe_layers, t('MoE层数'), 0, 512),
+                # v0.8.2：llama.cpp v1.3.0 新增参数
+                ("cache_ram", self.spin_cache_ram, t('提示词缓存RAM(--cache-ram)'), -1, 1048576),
+                ("cache_disk_max_size", self.spin_cache_disk_max, t('磁盘缓存上限(--cache-disk-max-size)'), -1, 1048576),
+                ("cache_disk_min_tokens", self.spin_cache_disk_min, t('磁盘缓存最小Token(--cache-disk-min-tokens)'), 0, 1048576),
             ):
                 if _key in kv:
                     _v = _int(kv[_key], _label, _lo, _hi)
@@ -308,6 +312,37 @@ class BatIOMixin:
                 _ki = self.combo_kv_unified.findData("off")
                 self.combo_kv_unified.setCurrentIndex(_ki if _ki >= 0 else 0)
                 applied += 1
+            # v0.8.2：llama.cpp v1.3.0 新增参数导入
+            if "act_type" in kv:
+                _ati = self.combo_act_type.findData(str(kv["act_type"]).strip().lower())
+                if _ati >= 0:
+                    self.combo_act_type.setCurrentIndex(_ati)
+                    applied += 1
+                else:
+                    warns.append(t('激活类型：仅支持 f32 / bf16，已跳过'))
+            if "prompt_hints" in kv:
+                _phi = self.combo_prompt_hints.findData(str(kv["prompt_hints"]).strip().lower())
+                if _phi >= 0:
+                    self.combo_prompt_hints.setCurrentIndex(_phi)
+                    applied += 1
+                else:
+                    warns.append(t('工具选择提示：仅支持 on / off，已跳过'))
+            if "kv_unified_preempt" in kv:
+                _kpi = self.combo_kv_preempt.findData("on")
+                self.combo_kv_preempt.setCurrentIndex(_kpi if _kpi >= 0 else 0)
+                applied += 1
+            if "no_kv_unified_preempt" in kv:
+                _kpi = self.combo_kv_preempt.findData("off")
+                self.combo_kv_preempt.setCurrentIndex(_kpi if _kpi >= 0 else 0)
+                applied += 1
+            if "cache_disk" in kv:
+                self.edit_cache_disk.setText(str(kv["cache_disk"]).strip())
+                applied += 1
+            if "moe_cache_cpu_share" in kv:
+                _v = _float(kv["moe_cache_cpu_share"], t('CPU计算占比'), 0.0, 1.0)
+                if _v is not None:
+                    self.spin_moe_cpu_share.setValue(_v)
+                    applied += 1
             if "reasoning_mode" in kv:
                 _rm = str(kv["reasoning_mode"]).strip().lower()
                 _ri = self.combo_thinking.findData(_rm)
